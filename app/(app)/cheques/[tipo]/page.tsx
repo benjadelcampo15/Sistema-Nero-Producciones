@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { obtenerUsuario, puede } from "@/lib/auth/sesion";
 import { listarCheques } from "@/lib/cheques/consultas";
@@ -11,6 +10,7 @@ import { AlternarEmpresa } from "@/components/empresa";
 import { NOMBRE_EMPRESA, leerEmpresa } from "@/lib/empresas";
 import { destinatariosElegidos, usuariosParaAviso } from "@/lib/cheques/aviso";
 import { DestinatariosAviso } from "./destinatarios-aviso";
+import { PestanasCheques } from "../pestanas";
 
 export default async function PaginaChequesPorTipo({ params, searchParams }: PageProps<"/cheques/[tipo]">) {
   const usuario = await obtenerUsuario();
@@ -19,7 +19,10 @@ export default async function PaginaChequesPorTipo({ params, searchParams }: Pag
   const pestana = PESTANAS.find((p) => p.ruta === ruta);
   if (!pestana) notFound();
   const tipo = pestana.tipo;
-  const empresa = leerEmpresa((await searchParams).empresa);
+  const parametros = await searchParams;
+  const empresa = leerEmpresa(parametros.empresa);
+  // ?ver=<id>: abre ese cheque (por ejemplo, desde la Proyección mensual).
+  const ver = typeof parametros.ver === "string" ? parametros.ver : null;
   const editable = puede(usuario, "cheques", "editar");
 
   const [cheques, eventos, elegidos, usuarios] = await Promise.all([
@@ -43,19 +46,7 @@ export default async function PaginaChequesPorTipo({ params, searchParams }: Pag
         <AlternarEmpresa actual={empresa} href={(e) => `/cheques/${ruta}?empresa=${e}`} />
       </div>
 
-      <nav className="flex gap-1 border-b border-stone-200">
-        {PESTANAS.map((p) => (
-          <Link
-            key={p.ruta}
-            href={`/cheques/${p.ruta}?empresa=${empresa}`}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${
-              p.ruta === ruta ? "border-stone-900 text-stone-900" : "border-transparent text-stone-500 hover:text-stone-900"
-            }`}
-          >
-            {p.nombre}
-          </Link>
-        ))}
-      </nav>
+      <PestanasCheques actual={ruta} empresa={empresa} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="tarjeta">
@@ -91,8 +82,8 @@ export default async function PaginaChequesPorTipo({ params, searchParams }: Pag
         usuarios={usuario.esAdmin ? usuarios : elegidos.map(({ id, nombre }) => ({ id, nombre, email: "" }))}
       />
 
-      <Lista titulo="Pendientes" cheques={pendientes} fechaHoy={fechaHoy} editable={editable} eventos={eventos} vacio={`No hay cheques pendientes de ${NOMBRE_EMPRESA[empresa]}.`} />
-      {resto.length > 0 && <Lista titulo="Historial" cheques={resto} fechaHoy={fechaHoy} editable={editable} eventos={eventos} />}
+      <Lista titulo="Pendientes" cheques={pendientes} fechaHoy={fechaHoy} editable={editable} eventos={eventos} ver={ver} vacio={`No hay cheques pendientes de ${NOMBRE_EMPRESA[empresa]}.`} />
+      {resto.length > 0 && <Lista titulo="Historial" cheques={resto} fechaHoy={fechaHoy} editable={editable} eventos={eventos} ver={ver} />}
     </div>
   );
 }
@@ -104,8 +95,10 @@ function Lista({
   editable,
   eventos,
   vacio,
+  ver,
 }: {
   titulo: string;
+  ver?: string | null;
   cheques: Cheque[];
   fechaHoy: string;
   editable: boolean;
@@ -120,7 +113,7 @@ function Lista({
         {cheques.map((c) => {
           const encabezado = <Encabezado c={c} fechaHoy={fechaHoy} />;
           return editable ? (
-            <details key={c.id}>
+            <details key={c.id} id={`cheque-${c.id}`} open={ver === c.id} className={`scroll-mt-4 ${ver === c.id ? "ring-2 ring-amber-400" : ""}`}>
               <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">{encabezado}</summary>
               <div className="space-y-4 border-t border-stone-100 bg-stone-50 px-4 py-4">
                 <AccionesCheque id={c.id} tipo={c.tipo} estado={c.estado} />
@@ -128,7 +121,7 @@ function Lista({
               </div>
             </details>
           ) : (
-            <div key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">{encabezado}</div>
+            <div key={c.id} id={`cheque-${c.id}`} className={`flex scroll-mt-4 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm ${ver === c.id ? "ring-2 ring-amber-400" : ""}`}>{encabezado}</div>
           );
         })}
       </div>

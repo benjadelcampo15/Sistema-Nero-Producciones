@@ -18,3 +18,23 @@ export async function listarCheques(tipo: TipoCheque, empresa: Empresa) {
   if (error) throw new Error(`No se pudieron leer los cheques: ${error.message}`);
   return ((data ?? []) as unknown as Cheque[]).map((c) => ({ ...c, monto: Number(c.monto) }));
 }
+
+/** Todos los cheques emitidos de una empresa (para la proyección mensual), leídos en tandas. */
+export async function chequesEmitidos(empresa: Empresa) {
+  const supabase = await crearClienteServidor();
+  const filas: Cheque[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await supabase
+      .from("cheques")
+      .select(CAMPOS_CHEQUE)
+      .eq("tipo", "emitido")
+      .eq("empresa", empresa)
+      .order("fecha_pago", { ascending: true })
+      .order("id")
+      .range(desde, desde + 999);
+    if (error) throw new Error(`No se pudieron leer los cheques: ${error.message}`);
+    filas.push(...((data ?? []) as unknown as Cheque[]));
+    if (!data || data.length < 1000) break;
+  }
+  return filas.map((c) => ({ ...c, monto: Number(c.monto) }));
+}
