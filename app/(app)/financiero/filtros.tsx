@@ -9,6 +9,8 @@ export type ValoresFiltros = {
   empresa: string;
   desde: string;
   hasta: string;
+  /** "historico": todos los períodos y los sin fecha (Desde y Hasta no se usan). */
+  periodo: string;
   tipo: string;
   estado: string;
   categoria: string;
@@ -110,12 +112,22 @@ export function Filtros({
   const elegirPeriodo = (p: Periodo) => {
     clearTimeout(temporizador.current);
     setEscribiendo(false);
-    const nuevos = { ...valores, desde: p.desde, hasta: p.hasta };
+    // Elegir un período sale del modo Histórico.
+    const nuevos = { ...valores, periodo: "", desde: p.desde, hasta: p.hasta };
     setValores(nuevos);
     aplicar(nuevos);
   };
 
-  const periodoActivo = periodos.find((p) => p.desde === valores.desde && p.hasta === valores.hasta);
+  const elegirHistorico = () => {
+    clearTimeout(temporizador.current);
+    setEscribiendo(false);
+    const nuevos = { ...valores, periodo: "historico", desde: "", hasta: "" };
+    setValores(nuevos);
+    aplicar(nuevos);
+  };
+
+  const historico = valores.periodo === "historico";
+  const periodoActivo = historico ? undefined : periodos.find((p) => p.desde === valores.desde && p.hasta === valores.hasta);
   const hayFiltrosExtra = valores.tipo || valores.estado || valores.categoria || valores.evento || valores.q;
 
   return (
@@ -135,6 +147,18 @@ export function Filtros({
             {p.nombre}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={elegirHistorico}
+          aria-pressed={historico}
+          title="Todos los períodos desde el inicio, incluidos los movimientos sin fecha"
+          className={`rounded-full border px-3 py-1 text-xs font-medium ${
+            historico ? "border-stone-900 bg-stone-900 text-white" : "border-stone-300 bg-white text-stone-700 hover:border-stone-500"
+          }`}
+        >
+          Histórico
+        </button>
+        {historico && <span className="text-xs text-stone-500">Todos los períodos + movimientos sin fecha</span>}
         {hayFiltrosExtra && (
           <button
             type="button"
@@ -161,11 +185,19 @@ export function Filtros({
       <div className={`${verFiltros ? "grid" : "hidden"} gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7`}>
         <div>
           <label htmlFor="desde" className="etiqueta">Desde</label>
-          <input id="desde" type="date" value={valores.desde} onChange={(e) => cambiar("desde", e.target.value)} className="campo" />
+          {historico ? (
+            <input id="desde" value="Todas las fechas" disabled title="Histórico: elegí un período para filtrar por fechas" className="campo" />
+          ) : (
+            <input id="desde" type="date" value={valores.desde} onChange={(e) => cambiar("desde", e.target.value)} className="campo" />
+          )}
         </div>
         <div>
           <label htmlFor="hasta" className="etiqueta">Hasta</label>
-          <input id="hasta" type="date" value={valores.hasta} onChange={(e) => cambiar("hasta", e.target.value)} className="campo" />
+          {historico ? (
+            <input id="hasta" value="Todas las fechas" disabled title="Histórico: elegí un período para filtrar por fechas" className="campo" />
+          ) : (
+            <input id="hasta" type="date" value={valores.hasta} onChange={(e) => cambiar("hasta", e.target.value)} className="campo" />
+          )}
         </div>
         <div>
           <label htmlFor="tipo" className="etiqueta">Tipo</label>

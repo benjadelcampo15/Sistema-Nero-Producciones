@@ -5,6 +5,7 @@ import {
   leerFiltros,
   obtenerCategorias,
   obtenerEventosResumidos,
+  obtenerHistorico,
   obtenerSinFecha,
   obtenerTransacciones,
 } from "@/lib/financiero/consultas";
@@ -22,12 +23,23 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
 
   const parametros = await searchParams;
   const filtros = leerFiltros(parametros);
-  const [{ transacciones, truncado, totales }, sinFecha, categorias, eventos] = await Promise.all([
-    obtenerTransacciones(filtros),
-    obtenerSinFecha(filtros),
+  const historico = filtros.periodo === "historico";
+  const [datos, categorias, eventos] = await Promise.all([
+    historico ? obtenerHistorico(filtros) : Promise.all([obtenerTransacciones(filtros), obtenerSinFecha(filtros)]),
     obtenerCategorias({ incluirInactivas: true }),
     obtenerEventosResumidos(),
   ]);
+  // Histórico: todos los movimientos (con fecha, listados hasta el límite, y sin fecha); los totales
+  // salen de todos. Por período: como siempre, los sin fecha van aparte y no suman.
+  const { transacciones, truncado, totales, sinFecha, desglose } = Array.isArray(datos)
+    ? { ...datos[0], sinFecha: datos[1], desglose: null }
+    : {
+        transacciones: datos.conFecha.slice(0, LIMITE_LISTADO),
+        truncado: datos.conFecha.length > LIMITE_LISTADO,
+        totales: datos.totales,
+        sinFecha: { transacciones: datos.sinFecha, totales: datos.totalesSinFecha },
+        desglose: { conFecha: datos.totalesConFecha, sinFecha: datos.totalesSinFecha, cantidadSinFecha: datos.sinFecha.length },
+      };
 
   const consulta = new URLSearchParams(
     Object.entries(filtros).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""),
@@ -50,6 +62,13 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
   const principal = filtros.estado ? totales.total : totales.real;
   const etiqueta = filtros.estado ? NOMBRE_ESTADO_MOVIMIENTO[filtros.estado].toLowerCase() : "real";
   const escenario = filtros.estado ? null : totales.total;
+  const clave = filtros.estado ? "total" : "real";
+  const titulo = (t: string) => (historico ? `${t} históricos` : t);
+  // En Histórico, cuánto viene de movimientos con fecha y cuánto de los sin fecha.
+  const detalle = (k: "ingresos" | "egresos" | "resultado") =>
+    desglose && desglose.cantidadSinFecha > 0
+      ? `Con fecha ${formatoPesos(desglose.conFecha[clave][k])} · sin fecha ${formatoPesos(desglose.sinFecha[clave][k])}`
+      : undefined;
 
   return (
     <ProveedorFiltros>
@@ -77,6 +96,7 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
             empresa: filtros.empresa,
             desde: filtros.desde,
             hasta: filtros.hasta,
+            periodo: filtros.periodo ?? "",
             tipo: filtros.tipo ?? "",
             estado: filtros.estado ?? "",
             categoria: filtros.categoria ?? "",
@@ -89,21 +109,30 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
         />
 
         <ZonaResultados>
+          {historico && (
+            <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+              <strong>Histórico:</strong> todos los períodos desde el inicio, incluidos los movimientos sin fecha
+              {sinFecha.transacciones.length > 0 ? ` (${sinFecha.transacciones.length})` : ""}. Respeta el estado y los demás filtros. El Cashflow no cambia: ahí los sin fecha siguen sin entrar.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <Total titulo="Ingresos" etiqueta={etiqueta} valor={principal.ingresos} escenario={escenario?.ingresos} color="text-green-700" />
-            <Total titulo="Egresos" etiqueta={etiqueta} valor={principal.egresos} escenario={escenario?.egresos} color="text-red-700" />
+            <Total titulo={titulo("Ingresos")} etiqueta={etiqueta} valor={principal.ingresos} escenario={escenario?.ingresos} detalle={detalle("ingresos")} color="text-green-700" />
+            <Total titulo={titulo("Egresos")} etiqueta={etiqueta} valor={principal.egresos} escenario={escenario?.egresos} detalle={detalle("egresos")} color="text-red-700" />
             <Total
-              titulo="Resultado"
+              titulo={historico ? "Resultado histórico" : "Resultado"}
               etiqueta={etiqueta}
               valor={principal.resultado}
               escenario={escenario?.resultado}
+              detalle={detalle("resultado")}
               color={colorResultado(principal.resultado)}
             />
           </div>
 
           {truncado && (
             <p className="alerta-error">
-              Hay más de {LIMITE_LISTADO} movimientos en este período: se muestran los más recientes y los totales no están completos. Acotá las fechas.
+              {historico
+                ? `Hay más de ${LIMITE_LISTADO} movimientos con fecha: la tabla muestra los ${LIMITE_LISTADO} más recientes, pero los totales históricos incluyen todos.`
+                : `Hay más de ${LIMITE_LISTADO} movimientos en este período: se muestran los más recientes y los totales no están completos. Acotá las fechas.`}
             </p>
           )}
 
@@ -120,11 +149,12 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
           )}
 
           {sinFecha.transacciones.length > 0 && (
-            <details className="space-y-3">
+            <details className="space-y-3" open={historico}>
               <summary className="cursor-pointer text-lg font-semibold">
                 Sin fecha ({sinFecha.transacciones.length}){" "}
                 <span className="text-sm font-normal text-stone-500">
-                  · no entran en los totales ni en el cashflow · ingresos {formatoPesos(sinFecha.totales.total.ingresos)} · egresos{" "}
+                  · {historico ? "incluidos en los totales históricos; no entran en el cashflow" : "no entran en los totales ni en el cashflow"} · ingresos{" "}
+                  {formatoPesos(sinFecha.totales.total.ingresos)} · egresos{" "}
                   {formatoPesos(sinFecha.totales.total.egresos)}
                 </span>
               </summary>
@@ -143,12 +173,14 @@ function Total({
   etiqueta,
   valor,
   escenario,
+  detalle,
   color,
 }: {
   titulo: string;
   etiqueta: string;
   valor: number;
   escenario?: number;
+  detalle?: string;
   color: string;
 }) {
   return (
@@ -160,6 +192,7 @@ function Total({
           Con pendientes y proyectados: <span className="font-mono">{formatoPesos(escenario)}</span>
         </p>
       )}
+      {detalle && <p className="mt-1 text-xs text-stone-500">{detalle}</p>}
     </div>
   );
 }

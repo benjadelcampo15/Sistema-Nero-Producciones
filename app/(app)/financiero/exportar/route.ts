@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
 import { obtenerUsuario, puede } from "@/lib/auth/sesion";
-import { leerFiltros, obtenerTransacciones } from "@/lib/financiero/consultas";
+import { leerFiltros, obtenerHistorico, obtenerTransacciones } from "@/lib/financiero/consultas";
 import { NOMBRE_ESTADO_MOVIMIENTO, NOMBRE_MEDIO_PAGO } from "@/lib/financiero/tipos";
+import { NOMBRE_EMPRESA } from "@/lib/empresas";
 import { formatoFecha } from "@/lib/formato";
 
 /** CSV para Excel en español: separador ";" , coma decimal y BOM para los acentos. */
@@ -12,7 +13,9 @@ export async function GET(request: NextRequest) {
   }
 
   const filtros = leerFiltros(Object.fromEntries(request.nextUrl.searchParams));
-  const { transacciones } = await obtenerTransacciones(filtros);
+  // Histórico: todos los movimientos de la selección (con fecha y sin fecha), completos, y sus totales.
+  const historico = filtros.periodo === "historico" ? await obtenerHistorico(filtros) : null;
+  const transacciones = historico ? [...historico.conFecha, ...historico.sinFecha] : (await obtenerTransacciones(filtros)).transacciones;
 
   const celda = (valor: string) => {
     // Evita que Excel interprete el texto como fórmula (inyección CSV).
@@ -22,7 +25,7 @@ export async function GET(request: NextRequest) {
   const numero = (n: number) => n.toFixed(2).replace(".", ",");
 
   const encabezado = [
-    "Fecha", "Tipo", "Estado", "Descripción", "Categoría", "Evento", "Proveedor / Cuenta",
+    "Fecha", "Empresa", "Tipo", "Estado", "Descripción", "Categoría", "Evento", "Proveedor / Cuenta",
     "Medio de pago", "Monto", "Facturado", "IVA", "IIBB", "Notas",
   ];
   // Columnas numéricas: van sin comillas para que Excel las tome como números.
@@ -30,6 +33,7 @@ export async function GET(request: NextRequest) {
 
   const filas = transacciones.map((t) => [
     t.fecha ? formatoFecha(t.fecha) : "Sin fecha",
+    NOMBRE_EMPRESA[t.empresa],
     t.tipo === "ingreso" ? "Ingreso" : "Egreso",
     NOMBRE_ESTADO_MOVIMIENTO[t.estado],
     t.descripcion,
@@ -44,16 +48,37 @@ export async function GET(request: NextRequest) {
     t.notas ?? "",
   ]);
 
+  // Totales históricos: los mismos números que las tarjetas de Financiero.
+  const pie: string[] = [];
+  if (historico) {
+    const clave = filtros.estado ? "total" : "real";
+    const etiqueta = filtros.estado ? NOMBRE_ESTADO_MOVIMIENTO[filtros.estado].toLowerCase() : "real";
+    const linea = (texto: string, n: number) => `${celda(texto)};${numero(n)}`;
+    pie.push("", celda(`Totales históricos (${etiqueta}) · ${historico.conFecha.length} con fecha + ${historico.sinFecha.length} sin fecha`));
+    pie.push(linea("Total ingresos históricos", historico.totales[clave].ingresos));
+    pie.push(linea("Total egresos históricos", historico.totales[clave].egresos));
+    pie.push(linea("Resultado histórico", historico.totales[clave].resultado));
+    if (historico.sinFecha.length) {
+      pie.push(linea("Ingresos sin fecha (incluidos)", historico.totalesSinFecha[clave].ingresos));
+      pie.push(linea("Egresos sin fecha (incluidos)", historico.totalesSinFecha[clave].egresos));
+    }
+    if (!filtros.estado) {
+      pie.push(linea("Con pendientes y proyectados: ingresos", historico.totales.total.ingresos));
+      pie.push(linea("Con pendientes y proyectados: egresos", historico.totales.total.egresos));
+      pie.push(linea("Con pendientes y proyectados: resultado", historico.totales.total.resultado));
+    }
+  }
+
   const csv =
     "﻿" +
-    [encabezado.map(celda).join(";"), ...filas.map((f) => f.map((v, i) => (numericas.has(i) ? v : celda(v))).join(";"))].join(
+    [encabezado.map(celda).join(";"), ...filas.map((f) => f.map((v, i) => (numericas.has(i) ? v : celda(v))).join(";")), ...pie].join(
       "\r\n",
     );
 
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="movimientos_${filtros.empresa}_${filtros.desde}_${filtros.hasta}.csv"`,
+      "Content-Disposition": `attachment; filename="movimientos_${filtros.empresa}_${historico ? "historico" : `${filtros.desde}_${filtros.hasta}`}.csv"`,
       "Cache-Control": "no-store",
     },
   });

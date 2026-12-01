@@ -26,16 +26,19 @@ const esquemaFiltros = z.object({
   categoria: z.uuid().optional().catch(undefined),
   evento: z.union([z.uuid(), z.literal("sin")]).optional().catch(undefined),
   q: z.string().trim().max(100).optional().catch(undefined),
+  // "historico": todos los períodos, incluidos los movimientos sin fecha (sin restricción de fechas).
+  periodo: z.literal("historico").optional().catch(undefined),
 });
 
 export type Filtros = z.infer<typeof esquemaFiltros> & { desde: string; hasta: string };
 
-/** Lee los filtros de la URL; por defecto, el mes actual. */
+/** Lee los filtros de la URL; por defecto, el mes actual. En Histórico no hay fechas. */
 export function leerFiltros(params: Record<string, string | string[] | undefined>): Filtros {
   const plano = Object.fromEntries(
     Object.entries(params).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v || undefined]),
   );
   const filtros = esquemaFiltros.parse(plano);
+  if (filtros.periodo === "historico") return { ...filtros, desde: "", hasta: "" };
   const mes = mesActual();
   return { ...filtros, desde: filtros.desde ?? mes.desde, hasta: filtros.hasta ?? mes.hasta };
 }
@@ -76,6 +79,44 @@ export async function obtenerTransacciones(filtros: Filtros) {
   const transacciones = filas.slice(0, LIMITE_LISTADO);
 
   return { transacciones, truncado, totales: calcularTotales(transacciones) };
+}
+
+/**
+ * HISTÓRICO: todos los movimientos de la empresa con los demás filtros (estado,
+ * tipo, categoría, evento, búsqueda), de todos los años y también los sin fecha.
+ * Se leen completos, de a páginas, para que los totales nunca queden cortados.
+ * Con fecha y sin fecha se separan (cada movimiento está en una sola lista).
+ */
+export async function obtenerHistorico(filtros: Filtros) {
+  const supabase = await crearClienteServidor();
+  const todas: Transaccion[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const consulta = aplicarFiltros(
+      supabase
+        .from("transacciones")
+        .select(CAMPOS_TRANSACCION)
+        .is("eliminado_en", null)
+        .order("fecha", { ascending: false, nullsFirst: false })
+        .order("creado_en", { ascending: false })
+        .order("id")
+        .range(desde, desde + 999),
+      filtros,
+    );
+    const { data, error } = await consulta;
+    if (error) throw new Error(`No se pudieron leer los movimientos: ${error.message}`);
+    const filas = normalizarTransacciones(data);
+    todas.push(...filas);
+    if (filas.length < 1000) break;
+  }
+  const conFecha = todas.filter((t) => t.fecha !== null);
+  const sinFecha = todas.filter((t) => t.fecha === null);
+  return {
+    conFecha,
+    sinFecha,
+    totales: calcularTotales(todas),
+    totalesConFecha: calcularTotales(conFecha),
+    totalesSinFecha: calcularTotales(sinFecha),
+  };
 }
 
 /** Movimientos sin fecha (con los mismos filtros, salvo las fechas): no entran al cashflow. */
