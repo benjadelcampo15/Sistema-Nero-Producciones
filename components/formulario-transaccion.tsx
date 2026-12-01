@@ -19,6 +19,7 @@ import {
 } from "@/lib/financiero/tipos";
 import { formatoFecha, hoy } from "@/lib/formato";
 import { CampoEmpresa } from "@/components/empresa";
+import { ANIO_MAXIMO, ANIO_MINIMO, aniosParaElegir, valorAnio } from "@/lib/financiero/anio";
 
 type Props = {
   transaccion?: Transaccion;
@@ -46,6 +47,12 @@ export function FormularioTransaccion({ transaccion, cheque, errorCheque, catego
   const delTipo = categorias.filter((c) => c.tipo === tipo);
   const [medio, setMedio] = useState<MedioPago>(v("medio_pago", transaccion?.medio_pago ?? "transferencia") as MedioPago);
   const conCheque = MEDIOS_CHEQUE.includes(medio);
+  // Año de imputación: "Automático" muestra el año de la fecha que se está cargando.
+  const [fechaForm, setFechaForm] = useState(v("fecha", transaccion ? (transaccion.fecha ?? "") : hoy()));
+  const [anio, setAnio] = useState(v("anio", transaccion ? valorAnio(transaccion) : "auto"));
+  const anioFecha = /^\d{4}/.test(fechaForm) ? Number(fechaForm.slice(0, 4)) : null;
+  const anioActual = new Date().getFullYear();
+  const anios = aniosParaElegir(anioActual, [anioFecha, /^\d{4}$/.test(anio) ? Number(anio) : null]);
 
   // Si la categoría actual fue desactivada, igual se muestra para no perderla al editar.
   if (transaccion && transaccion.tipo === tipo && !delTipo.some((c) => c.id === transaccion.categoria.id)) {
@@ -113,8 +120,36 @@ export function FormularioTransaccion({ transaccion, cheque, errorCheque, catego
             type="date"
             // Uno nuevo arranca con hoy; uno sin fecha se edita sin fecha.
             defaultValue={v("fecha", transaccion ? (transaccion.fecha ?? "") : hoy())}
+            onChange={(e) => setFechaForm(e.target.value)}
             className="campo"
           />
+        </div>
+        <div>
+          <label htmlFor="anio" className="etiqueta">
+            Año <span className="font-normal text-stone-400">(ejercicio al que corresponde)</span>
+          </label>
+          <select
+            id="anio"
+            name="anio"
+            value={anio}
+            onChange={(e) => {
+              if (e.target.value !== "otro") return setAnio(e.target.value);
+              const texto = window.prompt(`Año (entre ${ANIO_MINIMO} y ${ANIO_MAXIMO}):`, String(anioFecha ?? anioActual));
+              const n = Number(texto);
+              if (texto && Number.isInteger(n) && n >= ANIO_MINIMO && n <= ANIO_MAXIMO) setAnio(String(n));
+            }}
+            className="campo"
+          >
+            <option value="auto">{anioFecha ? `Automático: ${anioFecha} (el de la fecha)` : "Automático (sin fecha: sin año)"}</option>
+            {anios.map((a) => (
+              <option key={a} value={String(a)}>{a}</option>
+            ))}
+            <option value="otro">Otro año…</option>
+            <option value="sin">Sin asignar</option>
+          </select>
+          {anio !== "auto" && anio !== "sin" && anioFecha !== null && Number(anio) !== anioFecha && (
+            <p className="mt-1 text-xs text-violet-800">El año ({anio}) es distinto al de la fecha ({anioFecha}): la fecha no cambia.</p>
+          )}
 
         </div>
       </div>

@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   const numero = (n: number) => n.toFixed(2).replace(".", ",");
 
   const encabezado = [
-    "Fecha", "Empresa", "Tipo", "Estado", "Descripción", "Categoría", "Evento", "Proveedor / Cuenta",
+    "Fecha", "Año", "Empresa", "Tipo", "Estado", "Descripción", "Categoría", "Evento", "Proveedor / Cuenta",
     "Medio de pago", "Monto", "Facturado", "IVA", "IIBB", "Notas",
   ];
   // Columnas numéricas: van sin comillas para que Excel las tome como números.
@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
 
   const filas = transacciones.map((t) => [
     t.fecha ? formatoFecha(t.fecha) : "Sin fecha",
+    t.anio === null ? "Sin asignar" : String(t.anio),
     NOMBRE_EMPRESA[t.empresa],
     t.tipo === "ingreso" ? "Ingreso" : "Egreso",
     NOMBRE_ESTADO_MOVIMIENTO[t.estado],
@@ -54,10 +55,11 @@ export async function GET(request: NextRequest) {
     const clave = filtros.estado ? "total" : "real";
     const etiqueta = filtros.estado ? NOMBRE_ESTADO_MOVIMIENTO[filtros.estado].toLowerCase() : "real";
     const linea = (texto: string, n: number) => `${celda(texto)};${numero(n)}`;
-    pie.push("", celda(`Totales históricos (${etiqueta}) · ${historico.conFecha.length} con fecha + ${historico.sinFecha.length} sin fecha`));
-    pie.push(linea("Total ingresos históricos", historico.totales[clave].ingresos));
-    pie.push(linea("Total egresos históricos", historico.totales[clave].egresos));
-    pie.push(linea("Resultado histórico", historico.totales[clave].resultado));
+    const sufijo = filtros.anio ? (filtros.anio === "sin" ? "sin año" : filtros.anio) : "históricos";
+    pie.push("", celda(`Totales ${filtros.anio ? (filtros.anio === "sin" ? "sin año asignado" : `del año ${filtros.anio}`) : "históricos"} (${etiqueta}) · ${historico.conFecha.length} con fecha + ${historico.sinFecha.length} sin fecha`));
+    pie.push(linea(`Total ingresos ${sufijo}`, historico.totales[clave].ingresos));
+    pie.push(linea(`Total egresos ${sufijo}`, historico.totales[clave].egresos));
+    pie.push(linea(`Resultado ${filtros.anio ? sufijo : "histórico"}`, historico.totales[clave].resultado));
     if (historico.sinFecha.length) {
       pie.push(linea("Ingresos sin fecha (incluidos)", historico.totalesSinFecha[clave].ingresos));
       pie.push(linea("Egresos sin fecha (incluidos)", historico.totalesSinFecha[clave].egresos));
@@ -78,7 +80,7 @@ export async function GET(request: NextRequest) {
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="movimientos_${filtros.empresa}_${historico ? "historico" : `${filtros.desde}_${filtros.hasta}`}.csv"`,
+      "Content-Disposition": `attachment; filename="movimientos_${filtros.empresa}_${filtros.anio ? `anio-${filtros.anio}_` : ""}${historico ? "historico" : `${filtros.desde}_${filtros.hasta}`}.csv"`,
       "Cache-Control": "no-store",
     },
   });

@@ -26,6 +26,8 @@ const esquemaFiltros = z.object({
   categoria: z.uuid().optional().catch(undefined),
   evento: z.union([z.uuid(), z.literal("sin")]).optional().catch(undefined),
   q: z.string().trim().max(100).optional().catch(undefined),
+  // Año de imputación: "2025" o "sin" (sin asignar).
+  anio: z.union([z.string().regex(/^(19|20|21)\d{2}$/), z.literal("sin")]).optional().catch(undefined),
   // "historico": todos los períodos, incluidos los movimientos sin fecha (sin restricción de fechas).
   periodo: z.literal("historico").optional().catch(undefined),
 });
@@ -44,7 +46,7 @@ export function leerFiltros(params: Record<string, string | string[] | undefined
 }
 
 export const CAMPOS_TRANSACCION =
-  "id, empresa, tipo, monto, fecha, descripcion, contraparte, medio_pago, estado, facturado, iva, iibb, notas, categoria:categorias(id, nombre), evento:eventos(id, nombre)";
+  "id, empresa, tipo, monto, fecha, anio, anio_manual, descripcion, contraparte, medio_pago, estado, facturado, iva, iibb, notas, categoria:categorias(id, nombre), evento:eventos(id, nombre)";
 
 /** PostgREST devuelve los numeric como texto o número según el caso: se normalizan. */
 export function normalizarTransacciones(filas: unknown[] | null): Transaccion[] {
@@ -138,6 +140,8 @@ function aplicarFiltros<T extends { eq: any; is: any; or: any }>(consulta: T, fi
   if (filtros.tipo) consulta = consulta.eq("tipo", filtros.tipo);
   if (filtros.estado) consulta = consulta.eq("estado", filtros.estado);
   if (filtros.categoria) consulta = consulta.eq("categoria_id", filtros.categoria);
+  if (filtros.anio === "sin") consulta = consulta.is("anio", null);
+  else if (filtros.anio) consulta = consulta.eq("anio", Number(filtros.anio));
   if (filtros.evento === "sin") consulta = consulta.is("evento_id", null);
   else if (filtros.evento) consulta = consulta.eq("evento_id", filtros.evento);
   if (filtros.q) {

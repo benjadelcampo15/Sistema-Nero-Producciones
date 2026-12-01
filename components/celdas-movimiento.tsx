@@ -3,6 +3,7 @@
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { editarCampoMovimiento } from "@/lib/financiero/acciones";
 import type { Categoria, EventoResumido, Transaccion } from "@/lib/financiero/tipos";
+import { aniosParaElegir, valorAnio, ANIO_MAXIMO, ANIO_MINIMO } from "@/lib/financiero/anio";
 
 /**
  * Celdas de la lista de movimientos que se editan en el lugar (como una
@@ -12,7 +13,7 @@ import type { Categoria, EventoResumido, Transaccion } from "@/lib/financiero/ti
 
 type Guardado = "ok" | { error: string } | null;
 
-function useGuardar(id: string, campo: "fecha" | "categoria_id" | "evento_id") {
+function useGuardar(id: string, campo: "fecha" | "categoria_id" | "evento_id" | "anio") {
   const [pendiente, iniciar] = useTransition();
   const [resultado, setResultado] = useState<Guardado>(null);
   useEffect(() => {
@@ -73,6 +74,51 @@ export function CeldaFecha({ t }: { t: Pick<Transaccion, "id" | "fecha"> }) {
         className={`${editable} w-[8.5rem] bg-transparent px-1 py-0.5 text-sm ${fecha ? "text-stone-600" : "text-amber-700"}`}
       />
       {!fecha && <span className="block text-[11px] text-amber-700">Sin fecha</span>}
+      <Aviso resultado={resultado} />
+    </span>
+  );
+}
+
+/**
+ * Año de imputación (ejercicio). "Auto" sigue a la fecha; elegir un año lo fija
+ * (cambiar la fecha después no lo pisa). La fecha nunca cambia.
+ */
+export function CeldaAnio({ t }: { t: Pick<Transaccion, "id" | "fecha" | "anio" | "anio_manual"> }) {
+  const [valor, setValor] = useOptimistic(valorAnio(t));
+  const { pendiente, guardar, resultado } = useGuardar(t.id, "anio");
+  const anioFecha = t.fecha ? Number(t.fecha.slice(0, 4)) : null;
+  const elegido = valor === "auto" ? anioFecha : valor === "sin" ? null : Number(valor);
+  const actual = new Date().getFullYear();
+  const anios = aniosParaElegir(actual, [elegido, anioFecha]);
+  const distinto = elegido !== null && anioFecha !== null && elegido !== anioFecha;
+  return (
+    <span className="inline-block">
+      <select
+        aria-label="Año"
+        title={valor === "auto" ? "Año automático (el de la fecha). Elegí uno para fijarlo." : "Año elegido a mano: cambiar la fecha no lo modifica"}
+        value={valor}
+        disabled={pendiente}
+        onChange={(e) => {
+          let nuevo = e.target.value;
+          if (nuevo === "otro") {
+            const texto = window.prompt(`Año (entre ${ANIO_MINIMO} y ${ANIO_MAXIMO}):`, String(elegido ?? actual));
+            const n = Number(texto);
+            if (!texto || !Number.isInteger(n) || n < ANIO_MINIMO || n > ANIO_MAXIMO) return;
+            nuevo = String(n);
+          }
+          if (nuevo !== valor) guardar(nuevo, () => setValor(nuevo as typeof valor));
+        }}
+        className={`${editable} cursor-pointer bg-transparent px-1 py-0.5 text-sm ${elegido === null ? "font-medium text-amber-700" : distinto ? "font-medium text-violet-800" : valor === "auto" ? "text-stone-500" : "text-stone-900"}`}
+      >
+        <option value="auto">{anioFecha ? `${anioFecha} (auto)` : "Sin año (auto)"}</option>
+        {anios.map((a) => (
+          <option key={a} value={String(a)}>{a}</option>
+        ))}
+        <option value="otro">Otro…</option>
+        <option value="sin">Sin asignar</option>
+      </select>
+      {elegido === null && <span className="block text-[11px] text-amber-700">Sin año</span>}
+      {distinto && <span className="block text-[11px] text-violet-800" title="El año de imputación es distinto al de la fecha">≠ fecha</span>}
       <Aviso resultado={resultado} />
     </span>
   );

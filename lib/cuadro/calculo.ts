@@ -1,7 +1,11 @@
 /**
  * Cuadro anual: todo se calcula desde los movimientos de Financiero de UNA
- * empresa, con el mismo criterio que Financiero (lo eliminado no cuenta; lo
- * sin fecha no entra a ningún mes ni al total del año). Funciones puras.
+ * empresa, agrupados por su AÑO de imputación (lo eliminado no cuenta).
+ *   · Total del año: todos los movimientos con ese año (con o sin fecha).
+ *   · Meses: solo los que tienen una fecha de ese año (no se inventan meses).
+ *   · Sin fecha del año y con fecha de otro año: aparte, pero dentro del total.
+ *   · Sin año asignado: aparte y fuera de los totales, para clasificarlos.
+ * Funciones puras.
  */
 import type { EstadoMovimiento } from "@/lib/financiero/tipos";
 
@@ -10,6 +14,8 @@ export type Mov = {
   tipo: "ingreso" | "egreso";
   monto: number;
   fecha: string | null;
+  /** Año de imputación (null: sin asignar). */
+  anio: number | null;
   estado: EstadoMovimiento;
   descripcion: string;
   contraparte: string | null;
@@ -31,7 +37,8 @@ export type Filtro = { anio: number; estado: EstadoMovimiento | "todos"; categor
 
 export type Fila = { id: string; nombre: string; total: number; pct: number | null; cantidad: number; anterior: number | null; variacion: number | null; mensual: number[] };
 
-function porCategoria(movs: Mov[], previos: Mov[] | null, conMensual: boolean): Fila[] {
+/** conMensual: el año ("2025") cuyas fechas se reparten por mes; "" sin reparto mensual. */
+function porCategoria(movs: Mov[], previos: Mov[] | null, conMensual: string): Fila[] {
   const total = sumar(movs.map((m) => m.monto));
   const grupos = new Map<string, Mov[]>();
   for (const m of movs) {
@@ -50,7 +57,7 @@ function porCategoria(movs: Mov[], previos: Mov[] | null, conMensual: boolean): 
         cantidad: lista.length,
         anterior: ant,
         variacion: ant === null ? null : variacion(t, ant),
-        mensual: conMensual ? Array.from({ length: 12 }, (_, i) => sumar(lista.filter((m) => Number(m.fecha!.slice(5, 7)) === i + 1).map((m) => m.monto))) : [],
+        mensual: conMensual ? Array.from({ length: 12 }, (_, i) => sumar(lista.filter((m) => m.fecha?.startsWith(conMensual) && Number(m.fecha.slice(5, 7)) === i + 1).map((m) => m.monto))) : [],
       };
     })
     .sort((a, b) => b.total - a.total);
@@ -61,8 +68,11 @@ export function calcularCuadro(todos: Mov[], f: Filtro) {
   const anterior = String(f.anio - 1);
   // Filtros de categoría y evento (se aplican a todo; el estado, a lo que corresponde).
   const filtrados = todos.filter((m) => (!f.categoria || (m.categoria_id ?? "sin") === f.categoria) && (!f.evento || (f.evento === "sin" ? !m.evento_id : m.evento_id === f.evento)));
-  const delAnio = filtrados.filter((m) => m.fecha?.startsWith(anio));
-  const delAnterior = filtrados.filter((m) => m.fecha?.startsWith(anterior));
+  const delAnio = filtrados.filter((m) => m.anio === f.anio);
+  const delAnterior = filtrados.filter((m) => m.anio === f.anio - 1);
+  // Solo lo que tiene una fecha del mismo año se reparte por mes.
+  const enMes = (lista: Mov[], a = anio) => lista.filter((m) => m.fecha?.startsWith(a));
+  const mesDe = (m: Mov) => Number(m.fecha!.slice(5, 7));
   const conEstado = (lista: Mov[]) => (f.estado === "todos" ? lista : lista.filter((m) => m.estado === f.estado));
   const tipo = (lista: Mov[], t: Mov["tipo"]) => lista.filter((m) => m.tipo === t);
   const total = (lista: Mov[]) => sumar(lista.map((m) => m.monto));
@@ -77,9 +87,10 @@ export function calcularCuadro(todos: Mov[], f: Filtro) {
 
   // ── Meses (con el estado elegido) ──
   const elegidos = conEstado(delAnio);
+  const elegidosEnMes = enMes(elegidos);
   let acumulado = 0;
   const meses = MESES_CORTOS.map((nombre, i) => {
-    const delMes = elegidos.filter((m) => Number(m.fecha!.slice(5, 7)) === i + 1);
+    const delMes = elegidosEnMes.filter((m) => mesDe(m) === i + 1);
     const ingresos = total(tipo(delMes, "ingreso"));
     const egresos = total(tipo(delMes, "egreso"));
     const resultado = r2(ingresos - egresos);
@@ -88,7 +99,7 @@ export function calcularCuadro(todos: Mov[], f: Filtro) {
   });
   // Mejor y peor mes por resultado real (solo meses con movimientos reales).
   const mesesReales = MESES_CORTOS.map((_, i) => {
-    const delMes = reales.filter((m) => Number(m.fecha!.slice(5, 7)) === i + 1);
+    const delMes = enMes(reales).filter((m) => mesDe(m) === i + 1);
     return { mes: i + 1, resultado: r2(total(tipo(delMes, "ingreso")) - total(tipo(delMes, "egreso"))), movimientos: delMes.length };
   }).filter((m) => m.movimientos > 0);
   const mejorMes = mesesReales.length ? mesesReales.reduce((a, b) => (b.resultado > a.resultado ? b : a)) : null;
@@ -97,20 +108,22 @@ export function calcularCuadro(todos: Mov[], f: Filtro) {
   // ── Categorías (con el estado elegido; comparación con el año anterior completo) ──
   const previosEstado = conEstado(delAnterior);
   const hayAnterior = previosEstado.length > 0;
-  const ingresosCategoria = porCategoria(tipo(elegidos, "ingreso"), hayAnterior ? tipo(previosEstado, "ingreso") : null, true);
-  const egresosCategoria = porCategoria(tipo(elegidos, "egreso"), hayAnterior ? tipo(previosEstado, "egreso") : null, true);
+  const ingresosCategoria = porCategoria(tipo(elegidos, "ingreso"), hayAnterior ? tipo(previosEstado, "ingreso") : null, anio);
+  const egresosCategoria = porCategoria(tipo(elegidos, "egreso"), hayAnterior ? tipo(previosEstado, "egreso") : null, anio);
 
-  // ── Gastos sin fecha (no entran a ningún mes ni al total del año) ──
-  const sinFecha = filtrados.filter((m) => m.tipo === "egreso" && !m.fecha);
-  const sinFechaCategorias = porCategoria(sinFecha, null, false);
+  // ── Del año pero fuera de los meses: sin fecha, o con fecha de otro año (sí suman al total) ──
+  const sinFechaAnio = elegidos.filter((m) => !m.fecha);
+  const otroAnio = elegidos.filter((m) => m.fecha && !m.fecha.startsWith(anio));
+  // ── Sin año asignado: fuera de los totales hasta que se les ponga año (todos los estados) ──
+  const sinAnio = filtrados.filter((m) => m.anio === null);
 
   // ── Pendientes por categoría ──
-  const pendientesCobrar = porCategoria(tipo(pendientes, "ingreso"), null, false);
-  const pendientesPagar = porCategoria(tipo(pendientes, "egreso"), null, false);
+  const pendientesCobrar = porCategoria(tipo(pendientes, "ingreso"), null, "");
+  const pendientesPagar = porCategoria(tipo(pendientes, "egreso"), null, "");
 
   // ── Proyectado vs real por mes ──
   const proyectadoVsReal = MESES_CORTOS.map((nombre, i) => {
-    const mes = (lista: Mov[]) => lista.filter((m) => Number(m.fecha!.slice(5, 7)) === i + 1);
+    const mes = (lista: Mov[]) => enMes(lista).filter((m) => mesDe(m) === i + 1);
     return {
       nombre,
       realIngresos: total(tipo(mes(reales), "ingreso")),
@@ -143,14 +156,15 @@ export function calcularCuadro(todos: Mov[], f: Filtro) {
   // ── Interanual: mismo período (si el año está en curso, hasta el mes actual) ──
   const enCurso = f.hoy.startsWith(anio);
   const hastaMes = enCurso ? Number(f.hoy.slice(5, 7)) : 12;
-  const periodo = (lista: Mov[]) => lista.filter((m) => Number(m.fecha!.slice(5, 7)) <= hastaMes);
+  // Para comparar el mismo período se usan las fechas (lo sin fecha no tiene mes).
+  const periodo = (lista: Mov[], a: string) => (enCurso ? enMes(lista, a).filter((m) => mesDe(m) <= hastaMes) : lista);
   const resumenDe = (lista: Mov[]) => {
     const ing = total(tipo(lista, "ingreso"));
     const egr = total(tipo(lista, "egreso"));
     return { ingresos: ing, egresos: egr, resultado: r2(ing - egr) };
   };
-  const actualPeriodo = resumenDe(periodo(elegidos));
-  const anteriorPeriodo = resumenDe(periodo(previosEstado));
+  const actualPeriodo = resumenDe(periodo(elegidos, anio));
+  const anteriorPeriodo = resumenDe(periodo(previosEstado, anterior));
   const interanual = hayAnterior
     ? {
         hastaMes,
@@ -193,7 +207,16 @@ export function calcularCuadro(todos: Mov[], f: Filtro) {
     totalesElegidos: resumenDe(elegidos),
     ingresosCategoria,
     egresosCategoria,
-    sinFecha: { cantidad: sinFecha.length, total: total(sinFecha), categorias: sinFechaCategorias, lista: sinFecha },
+    // Total anual = meses + sin fecha + fechas de otro año (mismo estado y empresa).
+    conciliacion: {
+      total: resumenDe(elegidos),
+      meses: resumenDe(elegidosEnMes),
+      sinFecha: { ...resumenDe(sinFechaAnio), cantidad: sinFechaAnio.length },
+      otroAnio: { ...resumenDe(otroAnio), cantidad: otroAnio.length },
+    },
+    sinFechaAnio: { ...resumenDe(sinFechaAnio), lista: sinFechaAnio },
+    otroAnio: { ...resumenDe(otroAnio), lista: otroAnio },
+    sinAnio: { ...resumenDe(sinAnio), cantidad: sinAnio.length, lista: sinAnio },
     pendientesCobrar,
     pendientesPagar,
     proyectadoVsReal,

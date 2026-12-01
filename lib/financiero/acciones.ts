@@ -7,6 +7,7 @@ import { obtenerUsuario, puede } from "@/lib/auth/sesion";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { parsearMonto } from "@/lib/formato";
 import { EMPRESAS, ESTADOS_MOVIMIENTO, MEDIOS_CHEQUE, MEDIOS_PAGO, TIPOS, type EstadoMovimiento } from "./tipos";
+import { filaAnio } from "./anio";
 
 export type EstadoFormulario = {
   error?: string;
@@ -47,6 +48,8 @@ const esquemaTransaccion = z.object({
   iva: z.string().optional().default(""),
   iibb: z.string().optional().default(""),
   notas: textoOpcional,
+  // Año de imputación: "auto" (de la fecha), "sin" o un año elegido a mano.
+  anio: z.string().optional().default("auto"),
 });
 
 /** Solo se vuelve a pantallas propias (evita redirecciones a sitios externos). */
@@ -91,7 +94,10 @@ export async function guardarTransaccion(
     return { error: "Para cargar el cheque necesitás permiso de edición en Cheques", valores };
   }
 
-  const fila = { ...datos.data, monto, iva, iibb };
+  const { anio: anioElegido, ...resto } = datos.data;
+  const anio = filaAnio(anioElegido);
+  if (!anio) return { error: "Año inválido", valores };
+  const fila = { ...resto, monto, iva, iibb, ...anio };
   const supabase = await crearClienteServidor();
   // Con .select() se detecta cuando RLS no deja escribir (no da error, afecta 0 filas).
   const { data: escritas, error } = id
@@ -159,7 +165,7 @@ export async function cambiarEstadoMovimiento(id: string, estado: EstadoMovimien
  */
 export async function editarCampoMovimiento(
   id: string,
-  campo: "fecha" | "categoria_id" | "evento_id",
+  campo: "fecha" | "categoria_id" | "evento_id" | "anio",
   valor: string | null,
 ): Promise<{ error?: string }> {
   const usuario = await obtenerUsuario();
@@ -171,8 +177,13 @@ export async function editarCampoMovimiento(
   const conEvento = t.evento_id !== null || (campo === "evento_id" && valor !== null);
   if (!puede(usuario, "financiero", "editar") && !(conEvento && (puede(usuario, "eventos", "editar") || puede(usuario, "quilmes_costos", "editar")))) return { error: "No tenés permiso para editar este movimiento" };
 
-  let cambio: Record<string, string | null>;
-  if (campo === "fecha") {
+  let cambio: Record<string, string | number | boolean | null>;
+  if (campo === "anio") {
+    // "auto" (de la fecha), "sin" (sin asignar) o un año. La fecha no cambia.
+    const a = filaAnio(valor ?? "sin");
+    if (!a) return { error: "Año inválido" };
+    cambio = a;
+  } else if (campo === "fecha") {
     if (valor !== null && !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return { error: "Fecha inválida" };
     cambio = { fecha: valor };
   } else if (campo === "categoria_id") {

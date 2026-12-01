@@ -4,7 +4,7 @@ import { formatoFecha, formatoPesos } from "@/lib/formato";
 import { BotonEliminar } from "./boton-eliminar-transaccion";
 import { SelectorEstado } from "./selector-estado";
 import { RegistrarPago } from "./registrar-pago";
-import { CeldaCategoria, CeldaEvento, CeldaFecha } from "./celdas-movimiento";
+import { CeldaAnio, CeldaCategoria, CeldaEvento, CeldaFecha } from "./celdas-movimiento";
 
 export function TablaMovimientos({
   transacciones,
@@ -13,6 +13,7 @@ export function TablaMovimientos({
   mostrarEvento = true,
   categorias,
   eventos,
+  mostrarAnio = false,
 }: {
   transacciones: Transaccion[];
   editable: boolean;
@@ -22,8 +23,12 @@ export function TablaMovimientos({
   /** Con categorías y eventos, la fecha, la categoría y el evento se editan en la misma lista. */
   categorias?: Categoria[];
   eventos?: EventoResumido[];
+  /** Columna AÑO (año de imputación), editable en la lista si se puede editar. */
+  mostrarAnio?: boolean;
 }) {
-  const columnas = 5 + (mostrarEvento ? 1 : 0) + (editable ? 1 : 0);
+  const columnas = 5 + (mostrarEvento ? 1 : 0) + (editable ? 1 : 0) + (mostrarAnio ? 1 : 0);
+  const textoAnio = (t: Transaccion) =>
+    t.anio === null ? <span className="text-amber-700">Sin año</span> : <span className={t.fecha && Number(t.fecha.slice(0, 4)) !== t.anio ? "text-violet-800" : ""}>{t.anio}</span>;
   const rapida = editable && categorias !== undefined && eventos !== undefined;
 
   return (
@@ -43,6 +48,11 @@ export function TablaMovimientos({
             <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-stone-500">
               <CeldaFecha t={t} />
               <CeldaCategoria t={t} categorias={categorias} />
+              {mostrarAnio && (
+                <span className="col-span-2 flex items-center gap-1">
+                  Año: <CeldaAnio t={t} />
+                </span>
+              )}
               {mostrarEvento && (
                 <div className="col-span-2">
                   <CeldaEvento t={t} eventos={eventos} />
@@ -57,6 +67,7 @@ export function TablaMovimientos({
             <>
               <p className="text-xs text-stone-500">
                 {t.fecha ? formatoFecha(t.fecha) : <span className="text-amber-700">Sin fecha</span>}
+                {mostrarAnio && <> · Año {textoAnio(t)}</>}
                 {" · "}
                 {t.categoria.nombre}
                 {" · "}
@@ -96,6 +107,7 @@ export function TablaMovimientos({
         <thead className="border-b border-stone-200 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
           <tr>
             <th className="px-4 py-3">Fecha</th>
+            {mostrarAnio && <th className="px-2 py-3">Año</th>}
             <th className="px-4 py-3">Descripción</th>
             <th className="px-4 py-3">Categoría</th>
             {mostrarEvento && <th className="px-4 py-3">Evento</th>}
@@ -117,6 +129,7 @@ export function TablaMovimientos({
               <td className="whitespace-nowrap px-4 py-3 text-stone-600">
                 {rapida ? <CeldaFecha t={t} /> : t.fecha ? formatoFecha(t.fecha) : <span className="text-amber-700">Sin fecha</span>}
               </td>
+              {mostrarAnio && <td className="whitespace-nowrap px-2 py-3 text-stone-600">{rapida ? <CeldaAnio t={t} /> : textoAnio(t)}</td>}
               <td className="px-4 py-3">
                 <div className="font-medium">
                   {t.descripcion}

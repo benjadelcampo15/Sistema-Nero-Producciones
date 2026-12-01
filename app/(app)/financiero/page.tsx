@@ -9,7 +9,8 @@ import {
   obtenerSinFecha,
   obtenerTransacciones,
 } from "@/lib/financiero/consultas";
-import { formatoPesos, hoy, periodosRapidos, colorResultado } from "@/lib/formato";
+import { formatoFecha, formatoPesos, hoy, periodosRapidos, colorResultado } from "@/lib/formato";
+import { aniosParaElegir } from "@/lib/financiero/anio";
 import { NOMBRE_ESTADO_MOVIMIENTO } from "@/lib/financiero/tipos";
 import { AlternarEmpresa } from "@/components/empresa";
 import { SinAcceso } from "../sin-acceso";
@@ -63,7 +64,16 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
   const etiqueta = filtros.estado ? NOMBRE_ESTADO_MOVIMIENTO[filtros.estado].toLowerCase() : "real";
   const escenario = filtros.estado ? null : totales.total;
   const clave = filtros.estado ? "total" : "real";
-  const titulo = (t: string) => (historico ? `${t} históricos` : t);
+  const anioFiltro = filtros.anio === "sin" ? "sin año" : filtros.anio;
+  const titulo = (t: string) => (anioFiltro ? `${t} ${anioFiltro}` : historico ? `${t} históricos` : t);
+  // Año elegido y además un rango de fechas: se avisa (los sin fecha de ese año quedan afuera).
+  const hrefEjercicio = (() => {
+    const q = new URLSearchParams(consulta);
+    q.delete("desde");
+    q.delete("hasta");
+    q.set("periodo", "historico");
+    return `/financiero?${q}`;
+  })();
   // En Histórico, cuánto viene de movimientos con fecha y cuánto de los sin fecha.
   const detalle = (k: "ingresos" | "egresos" | "resultado") =>
     desglose && desglose.cantidadSinFecha > 0
@@ -97,6 +107,7 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
             desde: filtros.desde,
             hasta: filtros.hasta,
             periodo: filtros.periodo ?? "",
+            anio: filtros.anio ?? "",
             tipo: filtros.tipo ?? "",
             estado: filtros.estado ?? "",
             categoria: filtros.categoria ?? "",
@@ -106,20 +117,38 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
           categorias={categorias}
           eventos={eventos}
           periodos={periodosRapidos()}
+          anios={aniosParaElegir(new Date().getFullYear(), [filtros.anio && filtros.anio !== "sin" ? Number(filtros.anio) : null])}
         />
 
         <ZonaResultados>
+          {filtros.anio && !historico && (
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              <strong>Año {anioFiltro}</strong> y además fechas del {formatoFecha(filtros.desde)} al {formatoFecha(filtros.hasta)}: se ven solo los movimientos de ese año
+              dentro de esas fechas (los sin fecha quedan afuera).{" "}
+              <Link href={hrefEjercicio} className="font-medium underline">Ver el ejercicio {anioFiltro} completo</Link>
+            </p>
+          )}
           {historico && (
             <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
-              <strong>Histórico:</strong> todos los períodos desde el inicio, incluidos los movimientos sin fecha
-              {sinFecha.transacciones.length > 0 ? ` (${sinFecha.transacciones.length})` : ""}. Respeta el estado y los demás filtros. El Cashflow no cambia: ahí los sin fecha siguen sin entrar.
+              {anioFiltro ? (
+                <>
+                  <strong>{filtros.anio === "sin" ? "Sin año asignado:" : `Ejercicio ${anioFiltro}:`}</strong>{" "}
+                  {filtros.anio === "sin" ? "movimientos que todavía no tienen año (asignáselo en la columna AÑO)" : `todos los movimientos con año ${anioFiltro}, con fecha y sin fecha`}
+                  {sinFecha.transacciones.length > 0 ? ` (${sinFecha.transacciones.length} sin fecha)` : ""}. Respeta el estado y los demás filtros; las fechas no se modifican.
+                </>
+              ) : (
+                <>
+                  <strong>Histórico:</strong> todos los períodos desde el inicio, incluidos los movimientos sin fecha
+                  {sinFecha.transacciones.length > 0 ? ` (${sinFecha.transacciones.length})` : ""}. Respeta el estado y los demás filtros. El Cashflow no cambia: ahí los sin fecha siguen sin entrar.
+                </>
+              )}
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-3">
             <Total titulo={titulo("Ingresos")} etiqueta={etiqueta} valor={principal.ingresos} escenario={escenario?.ingresos} detalle={detalle("ingresos")} color="text-green-700" />
             <Total titulo={titulo("Egresos")} etiqueta={etiqueta} valor={principal.egresos} escenario={escenario?.egresos} detalle={detalle("egresos")} color="text-red-700" />
             <Total
-              titulo={historico ? "Resultado histórico" : "Resultado"}
+              titulo={anioFiltro ? `Resultado ${anioFiltro}` : historico ? "Resultado histórico" : "Resultado"}
               etiqueta={etiqueta}
               valor={principal.resultado}
               escenario={escenario?.resultado}
@@ -136,7 +165,7 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
             </p>
           )}
 
-          <TablaMovimientos transacciones={pasados} editable={editable} volverA={volverA} categorias={categorias} eventos={eventos} />
+          <TablaMovimientos transacciones={pasados} editable={editable} volverA={volverA} categorias={categorias} eventos={eventos} mostrarAnio />
           <p className="text-xs text-stone-500">{pasados.length} movimientos</p>
 
           {proximos.length > 0 && (
@@ -144,7 +173,7 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
               <h2 className="text-lg font-semibold">
                 Próximos <span className="text-sm font-normal text-stone-500">· con fecha posterior a hoy</span>
               </h2>
-              <TablaMovimientos transacciones={proximos} editable={editable} volverA={volverA} categorias={categorias} eventos={eventos} />
+              <TablaMovimientos transacciones={proximos} editable={editable} volverA={volverA} categorias={categorias} eventos={eventos} mostrarAnio />
             </section>
           )}
 
@@ -159,7 +188,7 @@ export default async function PaginaFinanciero({ searchParams }: PageProps<"/fin
                 </span>
               </summary>
               <p className="text-sm text-stone-500">Tocá la fecha de cada uno para ponérsela cuando se sepa.</p>
-              <TablaMovimientos transacciones={sinFecha.transacciones} editable={editable} volverA={volverA} categorias={categorias} eventos={eventos} />
+              <TablaMovimientos transacciones={sinFecha.transacciones} editable={editable} volverA={volverA} categorias={categorias} eventos={eventos} mostrarAnio />
             </details>
           )}
         </ZonaResultados>

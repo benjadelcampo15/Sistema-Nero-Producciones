@@ -6,12 +6,13 @@ import { ESTADOS_MOVIMIENTO } from "@/lib/financiero/tipos";
 import { hoy } from "@/lib/formato";
 import { calcularCuadro, type Mov } from "./calculo";
 
-const CAMPOS = "id, tipo, monto, fecha, estado, descripcion, contraparte, categoria_id, evento_id, categoria:categorias(nombre), evento:eventos(nombre)";
+const CAMPOS = "id, tipo, monto, fecha, anio, estado, descripcion, contraparte, categoria_id, evento_id, categoria:categorias(nombre), evento:eventos(nombre)";
 type Fila = Omit<Mov, "categoria" | "evento" | "monto"> & { monto: number | string; categoria: { nombre: string } | null; evento: { nombre: string } | null };
 
 /**
- * Movimientos de Financiero de una empresa: los fechados del año y del
- * anterior (para comparar) y todos los sin fecha. Lo eliminado no cuenta.
+ * Movimientos de Financiero de una empresa: los del año de imputación elegido
+ * y del anterior (para comparar), y los que no tienen año (para clasificarlos).
+ * Lo eliminado no cuenta.
  * Se lee en tandas (PostgREST devuelve hasta 1000 por vez).
  */
 export async function movimientosCuadro(empresa: Empresa, anio: number): Promise<Mov[]> {
@@ -27,11 +28,8 @@ export async function movimientosCuadro(empresa: Empresa, anio: number): Promise
     return filas;
   };
   const base = () => supabase.from("transacciones").select(CAMPOS).eq("empresa", empresa).is("eliminado_en", null).order("id");
-  const [fechados, sinFecha] = await Promise.all([
-    leer(() => base().gte("fecha", `${anio - 1}-01-01`).lte("fecha", `${anio}-12-31`)),
-    leer(() => base().is("fecha", null)),
-  ]);
-  return [...fechados, ...sinFecha].map((m) => ({
+  const [conAnio, sinAnio] = await Promise.all([leer(() => base().in("anio", [anio - 1, anio])), leer(() => base().is("anio", null))]);
+  return [...conAnio, ...sinAnio].map((m) => ({
     ...m,
     monto: Number(m.monto),
     categoria: m.categoria?.nombre ?? "Sin categoría",

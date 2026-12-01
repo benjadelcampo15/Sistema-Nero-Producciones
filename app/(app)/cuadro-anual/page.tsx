@@ -47,8 +47,9 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
   const pdf = `/cuadro-anual/pdf?${new URLSearchParams({ empresa: f.empresa, anio: String(f.anio), estado: f.estado, ...(f.categoria ? { categoria: f.categoria } : {}), ...(f.evento ? { evento: f.evento } : {}) })}`;
   const r = c.resumen;
 
-  // Detalle de lo que se tocó (mes, categoría, evento o sin fecha), con los mismos filtros.
-  const enAnio = (m: Mov) => m.fecha?.startsWith(String(f.anio));
+  // Detalle de lo que se tocó (mes, categoría, evento, sin fecha…), con los mismos filtros.
+  // Del año = su AÑO de imputación; un mes = además, una fecha de ese año.
+  const enAnio = (m: Mov) => m.anio === f.anio;
   const pasaFiltros = (m: Mov) => (!f.categoria || (m.categoria_id ?? "sin") === f.categoria) && (!f.evento || (f.evento === "sin" ? !m.evento_id : m.evento_id === f.evento));
   const conEstado = (m: Mov) => f.estado === "todos" || m.estado === f.estado;
   let titulo = "";
@@ -56,7 +57,7 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
   const [clase, a, b] = detalle.split(":");
   if (clase === "mes") {
     titulo = `Movimientos de ${MESES_LARGOS[Number(a) - 1]} ${f.anio}`;
-    lista = movimientos.filter((m) => enAnio(m) && pasaFiltros(m) && conEstado(m) && Number(m.fecha!.slice(5, 7)) === Number(a));
+    lista = movimientos.filter((m) => enAnio(m) && pasaFiltros(m) && conEstado(m) && !!m.fecha?.startsWith(String(f.anio)) && Number(m.fecha.slice(5, 7)) === Number(a));
   } else if (clase === "cat") {
     titulo = `${b === "ingreso" ? "Ingresos" : "Egresos"} de la categoría «${movimientos.find((m) => (m.categoria_id ?? "sin") === a)?.categoria ?? "Sin categoría"}» en ${f.anio}`;
     lista = movimientos.filter((m) => enAnio(m) && pasaFiltros(m) && conEstado(m) && m.tipo === b && (m.categoria_id ?? "sin") === a);
@@ -66,6 +67,18 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
   } else if (clase === "pendiente") {
     titulo = `${a === "ingreso" ? "Cobros" : "Pagos"} pendientes de ${f.anio}`;
     lista = movimientos.filter((m) => enAnio(m) && pasaFiltros(m) && m.estado === "pendiente" && m.tipo === a);
+  } else if (clase === "sinfecha") {
+    titulo = `Movimientos de ${f.anio} sin fecha exacta`;
+    lista = c.sinFechaAnio.lista;
+  } else if (clase === "otroanio") {
+    titulo = `Movimientos imputados a ${f.anio} con fecha de otro año`;
+    lista = c.otroAnio.lista;
+  } else if (clase === "sinanio") {
+    titulo = "Movimientos sin año asignado (no entran en ningún total anual)";
+    lista = c.sinAnio.lista;
+  } else if (clase === "todos") {
+    titulo = `Todos los movimientos de ${f.anio}`;
+    lista = movimientos.filter((m) => enAnio(m) && pasaFiltros(m) && conEstado(m));
   }
   lista.sort((x, y) => (x.fecha ?? "").localeCompare(y.fecha ?? ""));
 
@@ -173,9 +186,31 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
                 </tr>
               ))}
             </tbody>
-            <tfoot className="border-t-2 border-stone-300 font-semibold">
-              <tr>
-                <td className="px-3 py-2">Total {f.anio}</td>
+            <tfoot className="border-t-2 border-stone-300">
+              {/* Conciliación: total anual = meses + sin fecha + fechas de otro año. */}
+              <tr className="text-stone-600">
+                <td className="px-3 py-1.5">Distribuido por meses</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.meses.ingresos)}</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.meses.egresos)}</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.meses.resultado)}</td>
+                <td />
+              </tr>
+              <tr className="text-amber-900">
+                <td className="px-3 py-1.5"><a href={href({ detalle: "sinfecha" })} className="hover:underline">+ Sin fecha ({c.conciliacion.sinFecha.cantidad})</a></td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.sinFecha.ingresos)}</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.sinFecha.egresos)}</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.sinFecha.resultado)}</td>
+                <td />
+              </tr>
+              <tr className="text-violet-900">
+                <td className="px-3 py-1.5"><a href={href({ detalle: "otroanio" })} className="hover:underline">+ Fechas de otro año ({c.conciliacion.otroAnio.cantidad})</a></td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.otroAnio.ingresos)}</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.otroAnio.egresos)}</td>
+                <td className="px-3 py-1.5 text-right font-mono">{formatoPesos(c.conciliacion.otroAnio.resultado)}</td>
+                <td />
+              </tr>
+              <tr className="border-t border-stone-300 font-semibold">
+                <td className="px-3 py-2"><a href={href({ detalle: "todos" })} className="hover:underline">= Total {f.anio}</a></td>
                 <td className="px-3 py-2 text-right font-mono">{formatoPesos(c.totalesElegidos.ingresos)}</td>
                 <td className="px-3 py-2 text-right font-mono">{formatoPesos(c.totalesElegidos.egresos)}</td>
                 <td className={`px-3 py-2 text-right font-mono ${colorResultado(c.totalesElegidos.resultado)}`}>{formatoPesos(c.totalesElegidos.resultado)}</td>
@@ -192,7 +227,7 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
         const color = t === "ingreso" ? "#15803d" : "#b91c1c";
         return (
           <section key={t} className="tarjeta space-y-4">
-            <h2 className="font-semibold">{t === "ingreso" ? "Ingresos" : "Gastos"} por categoría <span className="text-sm font-normal text-stone-500">({etiquetaEstado} · tocá una para ver sus movimientos)</span></h2>
+            <h2 className="font-semibold">{t === "ingreso" ? "Ingresos" : "Egresos"} {f.anio} por categoría <span className="text-sm font-normal text-stone-500">({etiquetaEstado} · tocá una para ver sus movimientos)</span></h2>
             <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
               <BarrasHorizontales filas={filas} color={color} href={(id) => href({ detalle: `cat:${id}:${t}` })} />
               <div className="overflow-x-auto">
@@ -230,41 +265,79 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
         );
       })}
 
-      {/* Gastos sin fecha */}
-      <section id="sin-fecha" className={`tarjeta space-y-4 ${c.sinFecha.cantidad ? "border-amber-300" : ""}`}>
+      {/* Del año, fuera de los meses: sin fecha y con fecha de otro año (sí suman al total) */}
+      <section id="sin-fecha" className={`tarjeta space-y-4 ${c.sinFechaAnio.lista.length || c.otroAnio.lista.length ? "border-amber-300" : ""}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-semibold">Gastos sin fecha</h2>
-          <p className="text-xs text-stone-500">No integran los gráficos mensuales ni el total del año hasta que tengan fecha. Son todos los de {NOMBRE_EMPRESA[f.empresa]} (sin fecha no tienen año).</p>
+          <h2 className="font-semibold">Movimientos de {f.anio} fuera de los meses</h2>
+          <p className="text-xs text-stone-500">Tienen año {f.anio} y suman al total del año y a sus categorías, pero no se reparten en ningún mes ({etiquetaEstado}).</p>
         </div>
-        {c.sinFecha.cantidad === 0 ? (
-          <p className="text-sm"><span className="font-mono font-semibold">$ 0,00</span> · <span className="text-green-700">Sin pendientes</span></p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <a href={href({ detalle: "sinfecha" })} className="rounded-lg bg-amber-50 p-3 hover:ring-1 hover:ring-amber-300">
+            <p className="text-xs uppercase text-amber-900">Sin fecha exacta · {c.sinFechaAnio.lista.length}</p>
+            <p className="font-mono text-sm">Ingresos <strong>{formatoPesos(c.sinFechaAnio.ingresos)}</strong> · Egresos <strong>{formatoPesos(c.sinFechaAnio.egresos)}</strong></p>
+          </a>
+          <a href={href({ detalle: "otroanio" })} className="rounded-lg bg-violet-50 p-3 hover:ring-1 hover:ring-violet-300">
+            <p className="text-xs uppercase text-violet-900">Año de imputación distinto al de la fecha · {c.otroAnio.lista.length}</p>
+            <p className="font-mono text-sm">Ingresos <strong>{formatoPesos(c.otroAnio.ingresos)}</strong> · Egresos <strong>{formatoPesos(c.otroAnio.egresos)}</strong></p>
+          </a>
+        </div>
+        {c.sinFechaAnio.lista.length + c.otroAnio.lista.length === 0 ? (
+          <p className="text-sm"><span className="font-mono font-semibold">$ 0,00</span> · <span className="text-green-700">Todos los movimientos de {f.anio} tienen una fecha de {f.anio}</span></p>
+        ) : (
+          <div className="max-h-80 overflow-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead className="sticky top-0 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
+                  <tr><th className="px-2 py-2">Fecha</th><th className="px-2 py-2">Descripción</th><th className="px-2 py-2">Categoría</th><th className="px-2 py-2">Estado</th><th className="px-2 py-2 text-right">Monto</th><th className="px-2 py-2" /></tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {[...c.sinFechaAnio.lista, ...c.otroAnio.lista].map((m) => (
+                    <tr key={m.id}>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-stone-600">{m.fecha ? formatoFecha(m.fecha) : "Sin fecha"}</td>
+                      <td className="px-2 py-1.5">{m.descripcion}{m.contraparte && <span className="block text-xs text-stone-500">{m.contraparte}</span>}</td>
+                      <td className="px-2 py-1.5 text-stone-600">{m.categoria}</td>
+                      <td className="px-2 py-1.5 text-xs">{NOMBRE_ESTADO_MOVIMIENTO[m.estado]}</td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${m.tipo === "ingreso" ? "text-green-700" : "text-red-700"}`}>{m.tipo === "ingreso" ? "+" : "−"} {formatoPesos(m.monto)}</td>
+                      <td className="px-2 py-1.5 text-right"><Link href={`/financiero/${m.id}/editar?volver_a=${encodeURIComponent(href({}) + "#sin-fecha")}`} className="text-xs underline">Abrir</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+        )}
+      </section>
+
+      {/* Sin año asignado: fuera de los totales hasta clasificarlos */}
+      <section id="sin-anio" className={`tarjeta space-y-3 ${c.sinAnio.cantidad ? "border-red-300" : ""}`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-semibold">Sin año asignado</h2>
+          <p className="text-xs text-stone-500">Movimientos de {NOMBRE_EMPRESA[f.empresa]} sin año (todos los estados): no entran en ningún año hasta que se les asigne uno en Financiero (columna AÑO).</p>
+        </div>
+        {c.sinAnio.cantidad === 0 ? (
+          <p className="text-sm"><span className="font-mono font-semibold">0</span> · <span className="text-green-700">Todos los movimientos tienen año</span></p>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg bg-amber-50 p-3"><p className="text-xs uppercase text-amber-900">Egresos sin fecha</p><p className="font-mono text-xl font-semibold">{c.sinFecha.cantidad}</p></div>
-              <div className="rounded-lg bg-amber-50 p-3"><p className="text-xs uppercase text-amber-900">Importe total</p><p className="font-mono text-xl font-semibold">{formatoPesos(c.sinFecha.total)}</p></div>
-            </div>
-            <div className="grid gap-6 lg:grid-cols-[1fr_1.6fr]">
-              <BarrasHorizontales filas={c.sinFecha.categorias} color="#b45309" />
-              <div className="max-h-96 overflow-auto">
-                <table className="w-full min-w-[600px] text-sm">
-                  <thead className="sticky top-0 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
-                    <tr><th className="px-2 py-2">Descripción</th><th className="px-2 py-2">Proveedor</th><th className="px-2 py-2">Categoría</th><th className="px-2 py-2 text-right">Monto</th><th className="px-2 py-2">Estado</th><th className="px-2 py-2" /></tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {c.sinFecha.lista.map((m) => (
-                      <tr key={m.id}>
-                        <td className="px-2 py-1.5">{m.descripcion}</td>
-                        <td className="px-2 py-1.5 text-stone-600">{m.contraparte ?? "—"}</td>
-                        <td className="px-2 py-1.5 text-stone-600">{m.categoria}</td>
-                        <td className="px-2 py-1.5 text-right font-mono">{formatoPesos(m.monto)}</td>
-                        <td className="px-2 py-1.5 text-xs">{NOMBRE_ESTADO_MOVIMIENTO[m.estado]}</td>
-                        <td className="px-2 py-1.5 text-right"><Link href={`/financiero/${m.id}/editar?volver_a=${encodeURIComponent(href({}) + "#sin-fecha")}`} className="text-xs underline">Corregir</Link></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <p className="text-sm">
+              <strong>{c.sinAnio.cantidad}</strong> movimiento{c.sinAnio.cantidad === 1 ? "" : "s"} · ingresos <span className="font-mono">{formatoPesos(c.sinAnio.ingresos)}</span> · egresos <span className="font-mono">{formatoPesos(c.sinAnio.egresos)}</span> ·{" "}
+              <Link href={`/financiero?empresa=${f.empresa}&periodo=historico&anio=sin`} className="font-medium underline">Asignarles año en Financiero</Link>
+            </p>
+            <div className="max-h-80 overflow-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead className="sticky top-0 bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
+                  <tr><th className="px-2 py-2">Fecha</th><th className="px-2 py-2">Descripción</th><th className="px-2 py-2">Categoría</th><th className="px-2 py-2">Estado</th><th className="px-2 py-2 text-right">Monto</th><th className="px-2 py-2" /></tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {c.sinAnio.lista.map((m) => (
+                    <tr key={m.id}>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-stone-600">{m.fecha ? formatoFecha(m.fecha) : "Sin fecha"}</td>
+                      <td className="px-2 py-1.5">{m.descripcion}{m.contraparte && <span className="block text-xs text-stone-500">{m.contraparte}</span>}</td>
+                      <td className="px-2 py-1.5 text-stone-600">{m.categoria}</td>
+                      <td className="px-2 py-1.5 text-xs">{NOMBRE_ESTADO_MOVIMIENTO[m.estado]}</td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right font-mono ${m.tipo === "ingreso" ? "text-green-700" : "text-red-700"}`}>{m.tipo === "ingreso" ? "+" : "−"} {formatoPesos(m.monto)}</td>
+                      <td className="px-2 py-1.5 text-right"><Link href={`/financiero/${m.id}/editar?volver_a=${encodeURIComponent(href({}) + "#sin-anio")}`} className="text-xs underline">Asignar año</Link></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </>
         )}
@@ -393,7 +466,7 @@ export default async function PaginaCuadroAnual({ searchParams }: PageProps<"/cu
       )}
 
       <p className="text-xs text-stone-500">
-        Cómo se calcula: todo sale de Financiero de {NOMBRE_EMPRESA[f.empresa]}. Resultado real = ingresos reales − egresos reales (ya cobrados y pagados). Pendiente y proyectado se muestran aparte y no se suman a lo real. Lo eliminado no cuenta y lo que no tiene fecha queda en «Gastos sin fecha». Los meses sin movimientos figuran en $ 0.
+        Cómo se calcula: todo sale de Financiero de {NOMBRE_EMPRESA[f.empresa]}. Resultado real = ingresos reales − egresos reales (ya cobrados y pagados). Pendiente y proyectado se muestran aparte y no se suman a lo real. Cada movimiento cuenta en el año que tiene asignado en Financiero (columna AÑO): por defecto el de su fecha, o el que se eligió a mano. Los meses reparten solo lo que tiene una fecha del año; lo sin fecha y lo que tiene fecha de otro año suma al total pero va aparte (total anual = meses + sin fecha + fechas de otro año). Lo que no tiene año no entra en ningún año. Lo eliminado no cuenta. Los meses sin movimientos figuran en $ 0.
       </p>
     </div>
   );

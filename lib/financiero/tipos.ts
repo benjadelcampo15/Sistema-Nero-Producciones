@@ -57,6 +57,10 @@ export type Transaccion = {
   monto: number;
   // null: sin fecha (no entra al cashflow ni a los totales por período).
   fecha: string | null;
+  /** Año de imputación (ejercicio). null: sin asignar. */
+  anio: number | null;
+  /** true: el año lo eligió una persona; false: sale de la fecha. */
+  anio_manual: boolean;
   descripcion: string;
   contraparte: string | null;
   medio_pago: MedioPago;

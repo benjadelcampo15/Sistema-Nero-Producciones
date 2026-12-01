@@ -231,8 +231,18 @@ function InformeAnual({ c, empresa, emitido, filtros }: { c: Cuadro; empresa: Em
               <Celdas valores={[MESES_LARGOS[m.mes - 1], formatoPesos(m.ingresos), formatoPesos(m.egresos), formatoPesos(m.resultado), formatoPesos(m.acumulado)]} anchos={anchosMes} estilos={[{ textTransform: "capitalize" }, undefined, undefined, { color: colorDe(m.resultado) }, { color: colorDe(m.acumulado) }]} />
             </View>
           ))}
+          {/* Conciliación: total anual = meses + sin fecha + fechas de otro año */}
+          {([
+            ["Distribuido por meses", c.conciliacion.meses],
+            [`+ Sin fecha (${c.conciliacion.sinFecha.cantidad})`, c.conciliacion.sinFecha],
+            [`+ Fechas de otro año (${c.conciliacion.otroAnio.cantidad})`, c.conciliacion.otroAnio],
+          ] as const).map(([t, v]) => (
+            <View key={t} style={e.fila}>
+              <Celdas valores={[t, formatoPesos(v.ingresos), formatoPesos(v.egresos), formatoPesos(v.resultado), ""]} anchos={anchosMes} estilos={[{ color: SUAVE }, { color: SUAVE }, { color: SUAVE }, { color: SUAVE }]} />
+            </View>
+          ))}
           <View style={e.total}>
-            <Celdas valores={[`Total ${c.anio}`, formatoPesos(c.totalesElegidos.ingresos), formatoPesos(c.totalesElegidos.egresos), formatoPesos(c.totalesElegidos.resultado), ""]} anchos={anchosMes} estilos={[e.negrita, e.negrita, e.negrita, { ...e.negrita, color: colorDe(c.totalesElegidos.resultado) }]} />
+            <Celdas valores={[`= Total ${c.anio}`, formatoPesos(c.totalesElegidos.ingresos), formatoPesos(c.totalesElegidos.egresos), formatoPesos(c.totalesElegidos.resultado), ""]} anchos={anchosMes} estilos={[e.negrita, e.negrita, e.negrita, { ...e.negrita, color: colorDe(c.totalesElegidos.resultado) }]} />
           </View>
         </View>
 
@@ -263,9 +273,9 @@ function InformeAnual({ c, empresa, emitido, filtros }: { c: Cuadro; empresa: Em
 
       {/* Categorías */}
       <Page size="A4" style={e.pagina}>
-        <Text style={e.h1}>Ingresos por categoría ({estado.toLowerCase()})</Text>
+        <Text style={e.h1}>Ingresos {c.anio} por categoría ({estado.toLowerCase()})</Text>
         <Categorias filas={c.ingresosCategoria} color={VERDE} anio={c.anio} conAnterior={hayAnterior} />
-        <Text style={[e.h1, { marginTop: 18 }]} break={c.ingresosCategoria.length > 14}>Gastos por categoría ({estado.toLowerCase()})</Text>
+        <Text style={[e.h1, { marginTop: 18 }]} break={c.ingresosCategoria.length > 14}>Egresos {c.anio} por categoría ({estado.toLowerCase()})</Text>
         <Categorias filas={c.egresosCategoria} color={ROJO} anio={c.anio} conAnterior={hayAnterior} />
         <Pie empresa={empresa} anio={c.anio} />
       </Page>
@@ -279,17 +289,31 @@ function InformeAnual({ c, empresa, emitido, filtros }: { c: Cuadro; empresa: Em
         <Text style={e.h2}>Por pagar · {formatoPesos(r.pendientePagar)}</Text>
         <Categorias filas={c.pendientesPagar} color="#b45309" anio={c.anio} conAnterior={false} />
 
-        <Text style={[e.h1, { marginTop: 18 }]} break>Gastos sin fecha</Text>
-        <Text style={e.nota}>Egresos cargados sin fecha: no integran los meses ni el total del año hasta que se les asigne una fecha.</Text>
-        {c.sinFecha.cantidad === 0 ? (
-          <Text style={{ marginTop: 6 }}>$ 0,00 · Sin pendientes</Text>
+        <Text style={[e.h1, { marginTop: 18 }]} break>Movimientos de {c.anio} fuera de los meses</Text>
+        <Text style={e.nota}>Tienen año {c.anio} y suman al total y a las categorías del año, pero no se reparten en ningún mes ({estado.toLowerCase()}).</Text>
+        {[...c.sinFechaAnio.lista, ...c.otroAnio.lista].length === 0 ? (
+          <Text style={{ marginTop: 6 }}>$ 0,00 · Todos los movimientos de {c.anio} tienen una fecha de {c.anio}</Text>
         ) : (
-          <>
-            <Text style={{ marginVertical: 6 }}>
-              <Text style={e.negrita}>{c.sinFecha.cantidad}</Text> egresos sin fecha por <Text style={e.negrita}>{formatoPesos(c.sinFecha.total)}</Text>
+          <View style={[e.tabla, { marginTop: 6 }]}>
+            <View style={e.cab}><Celdas valores={["Fecha", "Descripción", "Categoría", "Estado", "Monto"]} anchos={[14, 38, 20, 12, 16]} estilos={Array(5).fill(e.negrita)} /></View>
+            {[...c.sinFechaAnio.lista, ...c.otroAnio.lista].map((m) => (
+              <View key={m.id} style={e.fila} wrap={false}>
+                <Celdas
+                  valores={[m.fecha ? `${m.fecha.slice(8, 10)}/${m.fecha.slice(5, 7)}/${m.fecha.slice(0, 4)}` : "Sin fecha", m.descripcion, m.categoria, NOMBRE_ESTADO_MOVIMIENTO[m.estado], `${m.tipo === "ingreso" ? "+" : "-"} ${formatoPesos(m.monto)}`]}
+                  anchos={[14, 38, 20, 12, 16]}
+                  estilos={[undefined, undefined, undefined, undefined, { color: m.tipo === "ingreso" ? VERDE : ROJO }]}
+                />
+              </View>
+            ))}
+            <Text style={[e.nota, { marginTop: 3 }]}>
+              Sin fecha: ingresos {formatoPesos(c.sinFechaAnio.ingresos)} · egresos {formatoPesos(c.sinFechaAnio.egresos)}. Con fecha de otro año: ingresos {formatoPesos(c.otroAnio.ingresos)} · egresos {formatoPesos(c.otroAnio.egresos)}.
             </Text>
-            <Categorias filas={c.sinFecha.categorias} color="#b45309" anio={c.anio} conAnterior={false} />
-          </>
+          </View>
+        )}
+        {c.sinAnio.cantidad > 0 && (
+          <Text style={[e.nota, { marginTop: 6 }]}>
+            Además hay {c.sinAnio.cantidad} movimiento{c.sinAnio.cantidad === 1 ? "" : "s"} sin año asignado (ingresos {formatoPesos(c.sinAnio.ingresos)} · egresos {formatoPesos(c.sinAnio.egresos)}) que no entran en ningún año hasta clasificarlos.
+          </Text>
         )}
 
         {c.eventos.length > 0 && (
@@ -308,7 +332,7 @@ function InformeAnual({ c, empresa, emitido, filtros }: { c: Cuadro; empresa: Em
 
         <Text style={e.h2}>Cómo se calcula</Text>
         <Text style={[e.nota, { fontSize: 8, lineHeight: 1.4 }]}>
-          Todo sale de los movimientos de Financiero de {NOMBRE_EMPRESA[empresa]} con fecha en {c.anio} (los eliminados no cuentan). Resultado real = ingresos reales − egresos reales. Lo pendiente y lo proyectado se informan por separado. Los gráficos, las categorías y la tabla mensual usan el estado elegido ({estado.toLowerCase()}). Los porcentajes de cada categoría son sobre el total de su tipo. La comparación con {c.anio - 1} usa el mismo período de cada año. Este informe no modifica datos.
+          Todo sale de los movimientos de Financiero de {NOMBRE_EMPRESA[empresa]} con año de imputación {c.anio} (el de su fecha o el elegido a mano; los eliminados no cuentan). Los meses reparten solo lo que tiene fecha de {c.anio}; total anual = meses + sin fecha + fechas de otro año. Resultado real = ingresos reales − egresos reales. Lo pendiente y lo proyectado se informan por separado. Los gráficos, las categorías y la tabla mensual usan el estado elegido ({estado.toLowerCase()}). Los porcentajes de cada categoría son sobre el total de su tipo. La comparación con {c.anio - 1} usa el mismo período de cada año. Este informe no modifica datos.
         </Text>
         <Text style={[e.nota, { marginTop: 4 }]}>Emitido el {emitido}</Text>
         <Pie empresa={empresa} anio={c.anio} />

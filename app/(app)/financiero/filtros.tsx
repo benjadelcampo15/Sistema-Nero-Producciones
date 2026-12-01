@@ -11,6 +11,8 @@ export type ValoresFiltros = {
   hasta: string;
   /** "historico": todos los períodos y los sin fecha (Desde y Hasta no se usan). */
   periodo: string;
+  /** Año de imputación: "" (todos), "2025"… o "sin" (sin asignar). */
+  anio: string;
   tipo: string;
   estado: string;
   categoria: string;
@@ -61,11 +63,13 @@ export function Filtros({
   categorias,
   eventos,
   periodos,
+  anios,
 }: {
   iniciales: ValoresFiltros;
   categorias: Categoria[];
   eventos: EventoResumido[];
   periodos: Periodo[];
+  anios: number[];
 }) {
   const { aplicar, pendiente } = useFiltros();
   const [valores, setValores] = useState(iniciales);
@@ -88,6 +92,8 @@ export function Filtros({
     clearTimeout(temporizador.current);
     setEscribiendo(false);
     const nuevos = { ...valores, [campo]: valor };
+    // Elegir un año muestra el ejercicio completo (todas las fechas y los sin fecha de ese año).
+    if (campo === "anio" && valor && nuevos.periodo !== "historico") Object.assign(nuevos, { periodo: "historico", desde: "", hasta: "" });
     // Al cambiar el tipo, se descarta una categoría del otro tipo.
     if (campo === "tipo" && valor && categorias.find((c) => c.id === nuevos.categoria)?.tipo !== valor) {
       nuevos.categoria = "";
@@ -128,7 +134,7 @@ export function Filtros({
 
   const historico = valores.periodo === "historico";
   const periodoActivo = historico ? undefined : periodos.find((p) => p.desde === valores.desde && p.hasta === valores.hasta);
-  const hayFiltrosExtra = valores.tipo || valores.estado || valores.categoria || valores.evento || valores.q;
+  const hayFiltrosExtra = valores.tipo || valores.estado || valores.categoria || valores.evento || valores.q || valores.anio;
 
   return (
     <div className="tarjeta space-y-3 p-4">
@@ -158,14 +164,14 @@ export function Filtros({
         >
           Histórico
         </button>
-        {historico && <span className="text-xs text-stone-500">Todos los períodos + movimientos sin fecha</span>}
+        {historico && <span className="text-xs text-stone-500">{valores.anio ? (valores.anio === "sin" ? "Movimientos sin año asignado (todas las fechas)" : `Ejercicio ${valores.anio} completo: todas sus fechas y los sin fecha`) : "Todos los períodos + movimientos sin fecha"}</span>}
         {hayFiltrosExtra && (
           <button
             type="button"
             onClick={() => {
               clearTimeout(temporizador.current);
               setEscribiendo(false);
-              const nuevos = { ...valores, tipo: "", estado: "", categoria: "", evento: "", q: "" };
+              const nuevos = { ...valores, tipo: "", estado: "", categoria: "", evento: "", q: "", anio: "" };
               setValores(nuevos);
               aplicar(nuevos);
             }}
@@ -182,7 +188,7 @@ export function Filtros({
         {verFiltros ? "Ocultar filtros" : hayFiltrosExtra ? "Ver filtros (hay activos)" : "Fechas y filtros"}
       </button>
 
-      <div className={`${verFiltros ? "grid" : "hidden"} gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7`}>
+      <div className={`${verFiltros ? "grid" : "hidden"} gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8`}>
         <div>
           <label htmlFor="desde" className="etiqueta">Desde</label>
           {historico ? (
@@ -198,6 +204,16 @@ export function Filtros({
           ) : (
             <input id="hasta" type="date" value={valores.hasta} onChange={(e) => cambiar("hasta", e.target.value)} className="campo" />
           )}
+        </div>
+        <div>
+          <label htmlFor="anio" className="etiqueta">Año</label>
+          <select id="anio" value={valores.anio} onChange={(e) => cambiar("anio", e.target.value)} className="campo">
+            <option value="">Todos</option>
+            {anios.map((a) => (
+              <option key={a} value={String(a)}>{a}</option>
+            ))}
+            <option value="sin">Sin asignar</option>
+          </select>
         </div>
         <div>
           <label htmlFor="tipo" className="etiqueta">Tipo</label>
