@@ -63,6 +63,11 @@ export async function cargarDemo(sb: SupabaseClient, url: string, clave = CLAVE_
   await vaciar("tareas_busquedas");
   await vaciar("tareas_espacios");
   await vaciar("propuestas_pago");
+  await vaciar("cartas");
+  {
+    const { data: archivos } = await sb.storage.from("cartas").list("subidos", { limit: 1000 });
+    if (archivos?.length) await sb.storage.from("cartas").remove(archivos.map((a) => `subidos/${a.name}`));
+  }
   await vaciar("solicitudes_pago");
   await vaciar("auditoria");
 
@@ -83,7 +88,7 @@ export async function cargarDemo(sb: SupabaseClient, url: string, clave = CLAVE_
   await sb.from("perfiles").upsert({ id: idDemo, nombre: "Usuario Demo", email: EMAIL_DEMO, es_admin: false, activo: true, debe_cambiar_contrasena: false });
   await insertar(
     "permisos",
-    ["financiero", "objetivos", "facturas", "facturar", "cheques", "stock", "eventos", "presupuestos", "livings", "operativa", "pagos", "tareas", "quilmes", "quilmes_costos"].map((seccion) => ({ usuario_id: idDemo, seccion, nivel: "editar" })),
+    ["financiero", "objetivos", "facturas", "facturar", "cheques", "stock", "eventos", "presupuestos", "livings", "operativa", "pagos", "tareas", "quilmes", "quilmes_costos", "cartas"].map((seccion) => ({ usuario_id: idDemo, seccion, nivel: "editar" })),
     "usuario_id",
   );
 

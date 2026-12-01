@@ -17,6 +17,8 @@ export const SECCIONES = [
   { id: "quilmes", nombre: "Quilmes: presupuesto comercial", href: "/quilmes" },
   // Información interna de Quilmes: gastos reales, planilla, rentabilidad y movimientos.
   { id: "quilmes_costos", nombre: "Quilmes: costos internos y rentabilidad", href: "/quilmes" },
+  // Ver: vista previa y PDF de las cartas. Editar: cambiar productos, precios, categorías y logos.
+  { id: "cartas", nombre: "Cartas / Menús", href: "/cartas" },
 ] as const;
 
 /**
@@ -67,6 +69,7 @@ export const MENU = [
       { nombre: "Eventos", href: "/eventos", permiso: "eventos" },
       { nombre: "Presupuestos", href: "/presupuestos", permiso: "presupuestos" },
       { nombre: "Quilmes", href: "/quilmes", permiso: "quilmes" },
+      { nombre: "Cartas / Menús", href: "/cartas", permiso: "cartas" },
       { nombre: "Livings VIP", href: "/livings", permiso: "livings" },
       { nombre: "Empleados", href: "/empleados", permiso: "operativa" },
     ],
@@ -93,5 +96,5 @@ export function alcanza(nivel: NivelPermiso, requerido: NivelPermiso) {
 }
 
 export function sinPermisos(): Permisos {
-  return { financiero: "ninguno", eventos: "ninguno", facturas: "ninguno", stock: "ninguno", facturar: "ninguno", presupuestos: "ninguno", cheques: "ninguno", livings: "ninguno", operativa: "ninguno", objetivos: "ninguno", pagos: "ninguno", tareas: "ninguno", quilmes: "ninguno", quilmes_costos: "ninguno" };
+  return { financiero: "ninguno", eventos: "ninguno", facturas: "ninguno", stock: "ninguno", facturar: "ninguno", presupuestos: "ninguno", cheques: "ninguno", livings: "ninguno", operativa: "ninguno", objetivos: "ninguno", pagos: "ninguno", tareas: "ninguno", quilmes: "ninguno", quilmes_costos: "ninguno", cartas: "ninguno" };
 }

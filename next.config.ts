@@ -27,7 +27,11 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   poweredByHeader: false,
   // Los PDF de pedidos se arman en el servidor con @react-pdf (se usa tal cual, sin empaquetar).
-  serverExternalPackages: ["@react-pdf/renderer"],
+  serverExternalPackages: ["@react-pdf/renderer", "pdfkit"],
+  // Cartas / Menús: el PDF usa el fondo, los logos y las tipografías de lib/cartas/recursos.
+  outputFileTracingIncludes: {
+    "/cartas/**": ["./lib/cartas/recursos/**/*"],
+  },
   experimental: {
     // Facturas de hasta 10 MB (se suben de a una).
     serverActions: { bodySizeLimit: "11mb" },

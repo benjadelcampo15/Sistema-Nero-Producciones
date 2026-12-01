@@ -31,6 +31,7 @@ const esquemaPermisos = z.object({
   tareas: z.enum(NIVELES),
   quilmes: z.enum(NIVELES),
   quilmes_costos: z.enum(NIVELES),
+  cartas: z.enum(NIVELES),
 });
 
 function leerPermisos(formData: FormData) {
