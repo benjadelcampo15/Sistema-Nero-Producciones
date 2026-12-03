@@ -109,7 +109,11 @@ export async function eliminarPago(tipo: TipoCuenta, pagoId: string): Promise<{ 
   if (!/^[0-9a-f-]{36}$/i.test(pagoId)) return { error: "Pago inválido" };
   const supabase = await crearClienteServidor();
   const { error } = await supabase.rpc("eliminar_pago", { p_pago_id: pagoId });
-  if (error) return { error: /anulado|permiso/.test(error.message) ? "El pago ya no existe (actualizá la página)" : "No se pudo eliminar" };
+  if (error) {
+    // Se refresca igual: si algo cambió (por ejemplo, otro lo eliminó), la pantalla muestra lo real.
+    refresh();
+    return { error: /anulado|existe/.test(error.message) ? "Ese pago ya fue eliminado: la pantalla se actualizó." : /permiso/.test(error.message) ? error.message : `No se pudo eliminar el pago: ${error.message}` };
+  }
   refresh();
   return {};
 }
@@ -131,7 +135,10 @@ export async function editarPago(tipo: TipoCuenta, pagoId: string, datos: z.inpu
   if (monto === null || monto <= 0) return { error: "Importe inválido. Ejemplo: 150.000" };
   const supabase = await crearClienteServidor();
   const { error } = await supabase.rpc("editar_pago", { p_pago_id: pagoId, p_cambios: { ...r.data, monto } });
-  if (error) return { error: /existe|eliminado|permiso/.test(error.message) ? error.message : "No se pudo guardar el pago" };
+  if (error) {
+    refresh();
+    return { error: /existe|eliminado|permiso/.test(error.message) ? error.message : `No se pudo guardar el pago: ${error.message}` };
+  }
   refresh();
   return {};
 }

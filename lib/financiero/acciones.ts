@@ -5,7 +5,8 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { obtenerUsuario, puede } from "@/lib/auth/sesion";
 import { crearClienteServidor } from "@/lib/supabase/server";
-import { parsearMonto } from "@/lib/formato";
+import { formatoFecha, formatoPesos, parsearMonto } from "@/lib/formato";
+import { crearClienteAdmin } from "@/lib/supabase/admin";
 import { EMPRESAS, ESTADOS_MOVIMIENTO, MEDIOS_CHEQUE, MEDIOS_PAGO, TIPOS, type EstadoMovimiento } from "./tipos";
 import { filaAnio } from "./anio";
 
@@ -209,6 +210,9 @@ export async function editarCampoMovimiento(
 
 export async function eliminarTransaccion(id: string): Promise<EstadoFormulario> {
   await obtenerUsuario();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: "Movimiento inválido" };
+  const bloqueo = await pagadoDesdeCuentaCorriente(id);
+  if (bloqueo) return { error: bloqueo };
   const supabase = await crearClienteServidor();
   const { data, error } = await supabase
     .from("transacciones")
@@ -328,4 +332,23 @@ export async function registrarPago(id: string, _previo: EstadoFormulario, formD
   }
   refresh();
   return { ok: "Pago registrado" };
+}
+
+/**
+ * Un movimiento pagado con un pago de cuenta corriente (él o una de sus partes)
+ * no se elimina desde Financiero: el pago quedaría imputado a algo eliminado y
+ * la cuenta descuadrada. Se maneja desde la cuenta corriente (eliminar o editar el pago).
+ */
+async function pagadoDesdeCuentaCorriente(id: string): Promise<string | null> {
+  // Con la clave secreta: quien edita Financiero puede no ver Proveedores o Clientes (solo se lee).
+  const admin = crearClienteAdmin();
+  const { data: movs } = await admin.from("transacciones").select("pago_id").or(`id.eq.${id},parte_de.eq.${id}`).is("eliminado_en", null).not("pago_id", "is", null);
+  const ids = [...new Set((movs ?? []).map((m) => m.pago_id as string))];
+  if (!ids.length) return null;
+  const { data: pagos } = await admin.from("pagos_cuenta").select("tipo, fecha, monto, proveedor:proveedores(razon_social), cliente:clientes(razon_social)").in("id", ids).is("anulado_en", null).limit(1);
+  const p = pagos?.[0] as { tipo: string; fecha: string; monto: number; proveedor: { razon_social: string } | null; cliente: { razon_social: string } | null } | undefined;
+  if (!p) return null;
+  const quien = p.proveedor?.razon_social ?? p.cliente?.razon_social ?? "la cuenta corriente";
+  const donde = p.tipo === "pago" ? "Contabilidad › Proveedores" : "Contabilidad › Clientes";
+  return `Este movimiento está ${p.tipo === "pago" ? "pagado" : "cobrado"} con un ${p.tipo === "pago" ? "pago" : "cobro"} de la cuenta corriente de ${quien} (${formatoPesos(Number(p.monto))} del ${formatoFecha(p.fecha)}). Para que la cuenta no quede descuadrada, eliminá o editá ese ${p.tipo === "pago" ? "pago" : "cobro"} desde la cuenta corriente (${donde}): lo que cubría vuelve a quedar pendiente y ahí sí se puede eliminar.`;
 }
