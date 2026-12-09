@@ -102,7 +102,8 @@ export type ResumenLiquidacion = {
 };
 
 export function resumir(l: Liquidacion): ResumenLiquidacion {
-  const de = (s: Seccion) => l.categorias.filter((c) => c.seccion === s);
+  // Las desactivadas quedan a la vista (por si se reactivan) pero no suman.
+  const de = (s: Seccion) => l.categorias.filter((c) => c.seccion === s && c.activa);
   const entradas = de("entradas");
   let nero = 0;
   let isidris = 0;

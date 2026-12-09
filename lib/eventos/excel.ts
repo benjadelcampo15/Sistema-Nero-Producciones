@@ -286,7 +286,8 @@ export async function excelLiquidacion(evento: EventoExcel, l: Liquidacion) {
   entradas.getCell("D3").numFmt = PORCENTAJE;
   encabezado(entradas.getRow(cab));
   entradas.views = [{ state: "frozen", ySplit: cab, xSplit: 1 }];
-  const listaEntradas = l.categorias.filter((c) => c.seccion === "entradas");
+  // Las desactivadas no cuentan en la liquidación: no van al Excel.
+  const listaEntradas = l.categorias.filter((c) => c.seccion === "entradas" && c.activa);
   listaEntradas.forEach((c, k) => {
     const n = cab + 1 + k;
     const x = calcularEntrada(c, l.pctNero);
@@ -358,7 +359,7 @@ export async function excelLiquidacion(evento: EventoExcel, l: Liquidacion) {
     extras.getRow(fila).values = ["Concepto", "Precio", "Stock", "Cantidad vendida", "Total vendido", "Proyección"];
     encabezado(extras.getRow(fila));
     const desde = fila + 1;
-    const lista = l.categorias.filter((c: Categoria) => c.seccion === s);
+    const lista = l.categorias.filter((c: Categoria) => c.seccion === s && c.activa);
     for (const c of lista) {
       fila++;
       const vendidas = c.cantidad * c.multiplicador;

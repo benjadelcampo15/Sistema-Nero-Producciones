@@ -368,19 +368,27 @@ function AccionesFila({ c, editable, cambiar, accion }: { c: Categoria; editable
   return (
     <span className="inline-flex flex-wrap items-center gap-2 whitespace-nowrap">
       {c.activa && <Sumar c={c} accion={accion} />}
-      {c.cantidad === 0 ? (
-        <button
-          type="button"
-          onClick={() => confirm(`¿Borrar "${c.nombre}"?`) && accion(() => borrarCategoria(c.id))}
-          className="text-xs text-red-700 hover:underline"
-        >
-          Borrar
-        </button>
-      ) : (
-        <button type="button" onClick={() => cambiar(c.id, "activa", !c.activa)} className="text-xs text-stone-500 hover:underline">
-          {c.activa ? "Desactivar" : "Reactivar"}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => cambiar(c.id, "activa", !c.activa)}
+        title={c.activa ? "La deja a la vista pero sin sumar en los totales (se puede reactivar)" : "Vuelve a sumar en los totales"}
+        className="text-xs text-stone-500 hover:underline"
+      >
+        {c.activa ? "Desactivar" : "Reactivar"}
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          confirm(
+            c.cantidad > 0
+              ? `¿Eliminar "${c.nombre}"? Tiene ${c.cantidad} vendidas cargadas: se borran y dejan de contar en la liquidación. No se puede deshacer.`
+              : `¿Eliminar "${c.nombre}"?`,
+          ) && accion(() => borrarCategoria(c.id))
+        }
+        className="text-xs text-red-700 hover:underline"
+      >
+        Eliminar
+      </button>
     </span>
   );
 }
@@ -436,7 +444,9 @@ function TablaEntradas({
     <section className="space-y-2">
       <h3 className="font-semibold">Entradas</h3>
       <p className="text-xs text-stone-500">
-        El valor es por entrada. Si se venden paquetes (VIP x2, mesa x5), cargá los paquetes en «Paquetes» y en «×» cuántas entradas trae cada uno: «Entradas» muestra el total equivalente. Las invitaciones van con valor $0.
+        <strong>Valor:</strong> precio de cada venta. <strong>Stock:</strong> cuántas hay para vender (solo sirve para la Proyección = valor × stock; vacío si no se sabe).{" "}
+        <strong>Vendidas:</strong> cuántas se vendieron (si es un paquete o una mesa, cuántos paquetes o mesas). <strong>× por venta:</strong> cuántas personas entran con cada venta (VIP x2 → 2; si es una entrada normal, 1).{" "}
+        <strong>Entradas:</strong> vendidas × por venta. Las desactivadas se ven en gris y no suman; «Eliminar» las borra. Las invitaciones van con valor $0.
       </p>
       {excedidas.length > 0 && (
         <p className="alerta-error">Corona + degus + gastro superan el valor de la entrada en: {excedidas.map((c) => c.nombre).join(", ")}.</p>
@@ -447,10 +457,10 @@ function TablaEntradas({
             <tr>
               <th className="px-2 py-2 text-left font-medium">Entrada</th>
               <th className={th}>Valor</th>
-              <th className={th}>Stock</th>
-              <th className={th}>Paquetes</th>
-              <th className={th}>×</th>
-              <th className={th}>Entradas</th>
+              <th className={th} title="Cuántas hay para vender: solo se usa para la Proyección (valor × stock)">Stock</th>
+              <th className={th} title="Cuántas se vendieron (si es un paquete o una mesa, cuántos paquetes o mesas)">Vendidas</th>
+              <th className={th} title="Cuántas personas entran con cada venta (VIP x2 → 2; entrada normal → 1)">× por venta</th>
+              <th className={th} title="Vendidas × por venta">Entradas</th>
               <th className={th}>Vendido</th>
               <th className={th}>Proyección</th>
               <th className={th}>Corona</th>
@@ -479,12 +489,12 @@ function TablaEntradas({
                 <tr key={c.id} className={`${!c.activa ? "bg-stone-50 text-stone-400" : ""} ${r.costosExcedidos ? "bg-red-50" : ""}`}>
                   <td className="px-2 py-1.5">
                     <CeldaNombre c={c} editable={editaFila} cambiar={cambiar} />
-                    {!c.activa && <span className="ml-1 text-[10px] uppercase">desactivada</span>}
+                    {!c.activa && <span className="ml-1 text-[10px] uppercase">desactivada · no suma</span>}
                   </td>
                   <td className={td}><CeldaNumero etiqueta="Valor" valor={c.valor} editable={editaFila} onGuardar={(n) => cambiar(c.id, "valor", n)} /></td>
                   <td className={td}><CeldaNumero etiqueta="Stock" valor={c.stock} editable={editaFila} entero opcional ancho="w-16" onGuardar={(n) => cambiar(c.id, "stock", n)} /></td>
-                  <td className={td}><CeldaNumero etiqueta="Paquetes vendidos" valor={c.cantidad} editable={editaFila} entero ancho="w-16" onGuardar={(n) => cambiar(c.id, "cantidad", n)} /></td>
-                  <td className={td}><CeldaNumero etiqueta="Entradas por paquete" valor={c.multiplicador} editable={editaFila} entero ancho="w-12" onGuardar={(n) => cambiar(c.id, "multiplicador", n)} /></td>
+                  <td className={td}><CeldaNumero etiqueta="Vendidas" valor={c.cantidad} editable={editaFila} entero ancho="w-16" onGuardar={(n) => cambiar(c.id, "cantidad", n)} /></td>
+                  <td className={td}><CeldaNumero etiqueta="Entradas por venta" valor={c.multiplicador} editable={editaFila} entero ancho="w-12" onGuardar={(n) => cambiar(c.id, "multiplicador", n)} /></td>
                   <td className={`${td} font-semibold`}>{cantidad(r.vendidas)}</td>
                   <td className={td}>{formatoPesos(r.vendido)}</td>
                   <td className={td}>{r.proyeccion === null ? "—" : formatoPesos(r.proyeccion)}</td>
@@ -509,7 +519,10 @@ function TablaEntradas({
           </tbody>
           <tfoot className="border-t border-stone-200 bg-stone-50 font-semibold">
             <tr>
-              <td className="px-2 py-2">Total</td>
+              <td className="px-2 py-2">
+                Total
+                {filas.some((c) => !c.activa) && <span className="block text-[11px] font-normal text-stone-500">sin las desactivadas</span>}
+              </td>
               <td />
               <td className={td}>{totales.stock === null ? "—" : cantidad(totales.stock)}</td>
               <td />
@@ -558,7 +571,7 @@ function TablaSimple({
               <th className="px-2 py-2 text-left font-medium">Categoría</th>
               <th className={th}>Valor</th>
               <th className={th}>Stock</th>
-              <th className={th}>Real</th>
+              <th className={th} title="Cuántas se vendieron">Vendidas</th>
               <th className={th}>Vendido</th>
               <th className={th}>Proyección</th>
               {editable && <th className="px-2 py-2" />}
@@ -576,7 +589,7 @@ function TablaSimple({
                 <tr key={c.id} className={!c.activa ? "bg-stone-50 text-stone-400" : ""}>
                   <td className="px-2 py-1.5">
                     <CeldaNombre c={c} editable={editaFila} cambiar={cambiar} />
-                    {!c.activa && <span className="ml-1 text-[10px] uppercase">desactivada</span>}
+                    {!c.activa && <span className="ml-1 text-[10px] uppercase">desactivada · no suma</span>}
                   </td>
                   <td className={td}><CeldaNumero etiqueta="Valor" valor={c.valor} editable={editaFila} onGuardar={(n) => cambiar(c.id, "valor", n)} /></td>
                   <td className={td}><CeldaNumero etiqueta="Stock" valor={c.stock} editable={editaFila} entero opcional ancho="w-16" onGuardar={(n) => cambiar(c.id, "stock", n)} /></td>

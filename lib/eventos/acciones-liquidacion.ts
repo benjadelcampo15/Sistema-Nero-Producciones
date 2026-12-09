@@ -117,14 +117,13 @@ export async function sumarCantidad(id: string, cantidad: number): Promise<Resul
   return {};
 }
 
-/** Borra una categoría sin ventas (si tiene ventas, se desactiva). */
+/** Borra una categoría (la pantalla pide confirmación y avisa si tiene ventas cargadas). */
 export async function borrarCategoria(id: string): Promise<Resultado> {
   await exigirPermiso("eventos", "editar");
   if (!uuid.safeParse(id).success) return { error: "Datos inválidos" };
   const supabase = await crearClienteServidor();
-  const { data, error } = await supabase.from("liquidacion_categorias").delete().eq("id", id).eq("cantidad", 0).select("id");
-  if (error) return { error: "No se pudo borrar" };
-  if (!data?.length) return { error: "Tiene ventas cargadas: desactivala en lugar de borrarla" };
+  const { data, error } = await supabase.from("liquidacion_categorias").delete().eq("id", id).select("id");
+  if (error || !data?.length) return { error: "No se pudo borrar" };
   refresh();
   return {};
 }
